@@ -38,8 +38,10 @@ add_executable(
   timeframe_builder
   src/DataSource.cc
   src/EDM4hepDataSource.cc
+  src/PodioEDM4hepDataSource.cc
   src/DataHandler.cc
   src/EDM4hepDataHandler.cc
+  src/PodioEDM4hepDataHandler.cc
   src/TimeframeBuilder.cc
   src/CommandLineParser.cc
   src/ConfigValues.cc

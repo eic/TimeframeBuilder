@@ -142,7 +142,15 @@ void EDM4hepDataHandler::initializeOutput(
   std::cout << "EDM4hep data handler initialized successfully" << std::endl;
 }
 
-void EDM4hepDataHandler::prepareTimeframe() { collections_.clear(); }
+void EDM4hepDataHandler::prepareTimeframe() {
+  collections_.clear();
+  // Restore the output file as the current ROOT directory so that any ROOT
+  // book-keeping triggered by subsequent readNextEntry() / loadEvent() calls
+  // (which open input files and change gDirectory) does not corrupt the output
+  // tree's internal state before writeTimeframe() / Fill() is called.
+  if (output_file_)
+    output_file_->cd();
+}
 
 void EDM4hepDataHandler::processEvent(DataSource &source) {
   auto *edm4hep_source = dynamic_cast<EDM4hepDataSource *>(&source);
@@ -300,6 +308,14 @@ void EDM4hepDataHandler::processEvent(DataSource &source) {
       std::make_move_iterator(gp_string_values.end()));
 
   totalEventsConsumed++;
+
+  // After each loadEvent() + processEvent() cycle, restore the output file as
+  // the current ROOT directory.  readNextEntry()/readEntry() opens input files
+  // via ROOT's file manager and updates gDirectory; if ROOT's internal basket
+  // bookkeeping runs between mergeEvents() iterations with the wrong gDirectory
+  // it will misdirect I/O and cause catastrophically slow writes.
+  if (output_file_)
+    output_file_->cd();
 }
 
 void EDM4hepDataHandler::writeTimeframe() {
@@ -314,6 +330,12 @@ void EDM4hepDataHandler::writeTimeframe() {
   header.timeStamp = current_timeframe_number_;
   collections_.event_headers.push_back(header);
 
+  // Restore the output file as the current ROOT directory before Fill().
+  // Multiple podio ROOTReader instances each open their input files via
+  // ROOT's file manager, which updates gDirectory. Without this cd() call,
+  // TBranchElement::WriteBasketImpl fails when it can't resolve the write
+  // destination for the output TTree.
+  output_file_->cd();
   output_tree_->Fill();
   std::cout << "=== Timeframe written ===" << std::endl;
 }

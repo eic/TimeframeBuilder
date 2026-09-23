@@ -56,6 +56,8 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "  -l, --filled-crossings N    Fill every Nth crossing (default: 1)\n"
       << "  --random-seed SEED          Random number generator seed (default: "
          "0, use random_device)\n"
+      << "  --reader BACKEND            Input backend: 'root' (TChain/TTree, "
+         "default) or 'podio' (podio::ROOTFrameReader)\n"
       << "  --writer BACKEND            Output writer: 'root' (TTree, "
          "default)\n"
       << "  -h, --help                  Show this help message\n"
@@ -237,6 +239,9 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
            Range::Positive);
   readYAML(yaml, "random_seed", context, config.random_seed);
   readYAML(yaml, "introduce_offsets", context, config.introduce_offsets);
+
+  if (yaml["reader"])
+    config.reader = yaml["reader"].as<std::string>();
 
   if (yaml["writer"]) {
     readYAML(yaml, "writer", context, config.writer);
@@ -422,6 +427,7 @@ void CommandLineParser::printConfiguration(const MergerConfig &config) {
             << std::endl;
   std::cout << "Introduce offsets: "
             << (config.introduce_offsets ? "true" : "false") << std::endl;
+  std::cout << "Reader backend: " << config.reader << std::endl;
   std::cout << "Writer backend: " << config.writer << std::endl;
   std::cout << "================================================" << std::endl;
 }
@@ -480,6 +486,7 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       {"beam-spread", required_argument, 0, 1002},
       {"status-offset", required_argument, 0, 1003},
       {"keep-weight", required_argument, 0, 1006},
+      {"reader", required_argument, 0, 1007},
       {"writer", required_argument, 0, 1008},
       {"help", no_argument, 0, 'h'},
       {"version", no_argument, 0, 'v'},
@@ -610,6 +617,13 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       break;
     case 1005:
       config.random_seed = parseNumber<unsigned int>(name, value);
+      break;
+    case 1007:
+      config.reader = value;
+      if (config.reader != "root" && config.reader != "podio") {
+        throw std::runtime_error("Invalid --reader value: '" + config.reader +
+                                 "'. Must be 'root' or 'podio'.");
+      }
       break;
     case 1008:
       config.writer = value;
