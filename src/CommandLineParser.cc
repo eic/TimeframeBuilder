@@ -240,8 +240,13 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
   readYAML(yaml, "random_seed", context, config.random_seed);
   readYAML(yaml, "introduce_offsets", context, config.introduce_offsets);
 
-  if (yaml["reader"])
-    config.reader = yaml["reader"].as<std::string>();
+  if (yaml["reader"]) {
+    readYAML(yaml, "reader", context, config.reader);
+    if (config.reader != "root" && config.reader != "podio") {
+      throw std::runtime_error("Invalid reader value in YAML config: '" +
+                               config.reader + "'. Must be 'root' or 'podio'.");
+    }
+  }
 
   if (yaml["writer"]) {
     readYAML(yaml, "writer", context, config.writer);
