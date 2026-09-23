@@ -57,7 +57,8 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "  --random-seed SEED          Random number generator seed (default: "
          "0, use random_device)\n"
       << "  --reader BACKEND            Input backend: 'root' (TChain/TTree, "
-         "default) or 'podio' (podio::ROOTFrameReader)\n"
+         "default), 'podio' (podio::ROOTFrameReader), or 'arrow' (Arrow IPC "
+         "stream)\n"
       << "  --writer BACKEND            Output writer: 'root' (TTree, "
          "default)\n"
       << "  -h, --help                  Show this help message\n"
@@ -242,9 +243,11 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
 
   if (yaml["reader"]) {
     readYAML(yaml, "reader", context, config.reader);
-    if (config.reader != "root" && config.reader != "podio") {
+    if (config.reader != "root" && config.reader != "podio" &&
+        config.reader != "arrow") {
       throw std::runtime_error("Invalid reader value in YAML config: '" +
-                               config.reader + "'. Must be 'root' or 'podio'.");
+                               config.reader +
+                               "'. Must be 'root', 'podio', or 'arrow'.");
     }
   }
 
@@ -625,9 +628,10 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       break;
     case 1007:
       config.reader = value;
-      if (config.reader != "root" && config.reader != "podio") {
+      if (config.reader != "root" && config.reader != "podio" &&
+          config.reader != "arrow") {
         throw std::runtime_error("Invalid --reader value: '" + config.reader +
-                                 "'. Must be 'root' or 'podio'.");
+                                 "'. Must be 'root', 'podio', or 'arrow'.");
       }
       break;
     case 1008:
