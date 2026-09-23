@@ -3,6 +3,7 @@
 #include "PodioEDM4hepDataHandler.h"
 #include "PodioROOTDataHandler.h"
 #ifdef HAVE_ARROW
+#include "ArrowDataHandler.h"
 #include "ArrowFromEDM4hepDataHandler.h"
 #endif
 #ifdef HAVE_HEPMC3
@@ -116,7 +117,10 @@ std::unique_ptr<DataHandler> DataHandler::create(const MergerConfig &config) {
   // (the latter allows writing to /dev/null for throughput-only benchmarks)
   if (hasExtension(filename, ".arrow") || config.writer == "arrow") {
 #ifdef HAVE_ARROW
-    return std::make_unique<ArrowFromEDM4hepDataHandler>();
+    if (reader == "root") {
+      return std::make_unique<ArrowFromEDM4hepDataHandler>();
+    }
+    return std::make_unique<ArrowDataHandler>();
 #else
     throw std::runtime_error(
         "Arrow output requested but this build was compiled without Arrow "
