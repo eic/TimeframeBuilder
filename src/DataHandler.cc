@@ -2,6 +2,9 @@
 #include "EDM4hepDataHandler.h"
 #include "PodioEDM4hepDataHandler.h"
 #include "PodioROOTDataHandler.h"
+#ifdef HAVE_ARROW
+#include "ArrowFromEDM4hepDataHandler.h"
+#endif
 #ifdef HAVE_HEPMC3
 #include "HepMC3DataHandler.h"
 #endif
@@ -107,6 +110,19 @@ std::unique_ptr<DataHandler> DataHandler::create(const MergerConfig &config) {
                                "'. Must be 'root' or 'podio'.");
     }
     return std::make_unique<EDM4hepDataHandler>();
+  }
+
+  // Arrow output: triggered by .arrow extension OR --writer arrow
+  // (the latter allows writing to /dev/null for throughput-only benchmarks)
+  if (hasExtension(filename, ".arrow") || config.writer == "arrow") {
+#ifdef HAVE_ARROW
+    return std::make_unique<ArrowFromEDM4hepDataHandler>();
+#else
+    throw std::runtime_error(
+        "Arrow output requested but this build was compiled without Arrow "
+        "support.\n"
+        "Rebuild with Arrow C++ installed and available to CMake.");
+#endif
   }
 
   // Unsupported format
