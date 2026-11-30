@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 EDM4hepDataSource::EDM4hepDataSource(const SourceConfig &config,
                                      size_t source_index)
@@ -102,7 +104,24 @@ bool EDM4hepDataSource::loadNextEvent() {
 }
 
 void EDM4hepDataSource::loadEvent(size_t event_index) {
-  chain_->GetEntry(event_index);
+  if (event_index >= total_entries_) {
+    if (!config_->repeat_on_eof) {
+      throw std::runtime_error(
+          "Source " + config_->name + " has no entry " +
+          std::to_string(event_index) + " (" + std::to_string(total_entries_) +
+          " entries) and repeat_on_eof is false");
+    }
+    // Wrap around. TChain::GetEntry past the end reads nothing and leaves the
+    // previous event in the branch buffers, which would then be merged again
+    // with its time and generator status offsets applied a second time.
+    event_index %= total_entries_;
+    current_entry_index_ = event_index;
+  }
+  if (chain_->GetEntry(event_index) <= 0) {
+    throw std::runtime_error("Failed to read entry " +
+                             std::to_string(event_index) + " of source " +
+                             config_->name);
+  }
 }
 
 std::vector<podio::ObjectID> &
