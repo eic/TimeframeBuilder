@@ -3,6 +3,7 @@
 #ifdef HAVE_HEPMC3
 #include "HepMC3DataHandler.h"
 #endif
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -14,10 +15,45 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
                               std::mt19937 &gen) {
   current_timeframe_number_ = timeframe_number;
 
-  std::uniform_int_distribution<size_t> uniform(0, crossings_per_rev - 1);
-  size_t crossing = uniform(gen);
   const size_t crossings_in_timeframe = static_cast<size_t>(
       std::floor(timeframe_duration / bunch_crossing_period));
+
+  // Crossings of this timeframe that hold an event with a fixed time. Such an
+  // event stands for a collision, so the timeframe must start at a place in
+  // the bunch pattern where these crossings are filled ones.
+  std::vector<size_t> crossings_required_filled;
+  for (const auto &source : sources) {
+    const auto &config = source->getConfig();
+    if (config.fixed_time_offset && config.use_bunch_crossing &&
+        !config.already_merged) {
+      crossings_required_filled.push_back(static_cast<size_t>(
+          std::floor(std::max(0.0f, *config.fixed_time_offset) /
+                     bunch_crossing_period)));
+    }
+  }
+
+  std::uniform_int_distribution<size_t> uniform(0, crossings_per_rev - 1);
+  size_t crossing = uniform(gen);
+  if (!crossings_required_filled.empty()) {
+    std::vector<size_t> allowed_first_crossings;
+    for (size_t first = 0; first < crossings_per_rev; ++first) {
+      bool all_filled = true;
+      for (size_t required : crossings_required_filled) {
+        all_filled =
+            all_filled && bunch_pattern[(first + required) % crossings_per_rev];
+      }
+      if (all_filled) {
+        allowed_first_crossings.push_back(first);
+      }
+    }
+    if (allowed_first_crossings.empty()) {
+      throw std::runtime_error("No place in the bunch pattern has filled "
+                               "crossings at every fixed_time_offset");
+    }
+    std::uniform_int_distribution<size_t> pick(
+        0, allowed_first_crossings.size() - 1);
+    crossing = allowed_first_crossings[pick(gen)];
+  }
   std::vector<float> populated_crossing_times;
   for (size_t crossing_in_timeframe = 0;
        crossing_in_timeframe < crossings_in_timeframe;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,11 @@ struct SourceConfig {
   size_t static_events_per_timeframe{1};
   float mean_event_frequency{1.0f};
   bool use_bunch_crossing{false};
+  // Time in ns, from the timeframe start, given to every event of the source.
+  // Unset: the time is drawn at random. With use_bunch_crossing the timeframe
+  // is placed in the bunch pattern so that the crossing holding this time is a
+  // filled one.
+  std::optional<float> fixed_time_offset;
 
   // Beam background config, beam direction and speed
   bool attach_to_beam{false};

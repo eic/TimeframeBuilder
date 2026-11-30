@@ -23,6 +23,11 @@ float DataSource::generateTimeOffset(
     std::mt19937 &rng) const {
   const auto &config = getConfig();
 
+  // A fixed time is used as is: no random draw, no phase, no beam attachment
+  if (config.fixed_time_offset) {
+    return *config.fixed_time_offset;
+  }
+
   float time_offset;
   if (!populated_crossing_times.empty() && !config.already_merged &&
       (config.use_bunch_crossing || config.attach_to_beam)) {
