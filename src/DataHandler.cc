@@ -3,9 +3,9 @@
 #ifdef HAVE_HEPMC3
 #include "HepMC3DataHandler.h"
 #endif
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
                               size_t timeframe_number, float timeframe_duration,
@@ -18,17 +18,18 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
   const size_t crossings_in_timeframe = static_cast<size_t>(
       std::floor(timeframe_duration / bunch_crossing_period));
 
-  // Crossings of this timeframe that hold an event with a fixed time. Such an
-  // event stands for a collision, so the timeframe must start at a place in
-  // the bunch pattern where these crossings are filled ones.
+  // Crossings of this timeframe that sources are pinned to. The timeframe
+  // must start at a place in the bunch pattern where these are filled ones.
   std::vector<size_t> crossings_required_filled;
   for (const auto &source : sources) {
     const auto &config = source->getConfig();
-    if (config.fixed_time_offset && config.use_bunch_crossing &&
-        !config.already_merged) {
-      crossings_required_filled.push_back(static_cast<size_t>(
-          std::floor(std::max(0.0f, *config.fixed_time_offset) /
-                     bunch_crossing_period)));
+    if (config.fixed_crossing && !config.already_merged) {
+      if (*config.fixed_crossing >= crossings_in_timeframe) {
+        throw std::runtime_error(
+            "fixed_crossing of source " + config.name + " is outside the " +
+            std::to_string(crossings_in_timeframe) + " crossings of a timeframe");
+      }
+      crossings_required_filled.push_back(*config.fixed_crossing);
     }
   }
 
@@ -48,7 +49,7 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
     }
     if (allowed_first_crossings.empty()) {
       throw std::runtime_error("No place in the bunch pattern has filled "
-                               "crossings at every fixed_time_offset");
+                               "crossings at every fixed_crossing");
     }
     std::uniform_int_distribution<size_t> pick(
         0, allowed_first_crossings.size() - 1);

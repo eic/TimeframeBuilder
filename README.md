@@ -107,7 +107,7 @@ make install
 | `--source:NAME:static_events BOOL` | Use static number of events (true/false) |
 | `--source:NAME:events_per_frame N` | Static events per timeframe |
 | `--source:NAME:bunch_crossing BOOL` | Enable bunch crossing logic (true/false) |
-| `--source:NAME:fixed_time_offset TIME` | Fixed time in ns for every event of the source (default: random) |
+| `--source:NAME:fixed_crossing N` | Crossing of the timeframe for every event of the source (default: random) |
 | `--source:NAME:beam_attachment BOOL` | Enable beam attachment (true/false) |
 | `--source:NAME:beam_speed SPEED` | Beam speed in ns/mm |
 | `--source:NAME:beam_spread SPREAD` | Gaussian beam time spread |
@@ -194,7 +194,7 @@ sources:
 - `static_events_per_timeframe`: Number of events per timeframe (if static mode)
 - `mean_event_frequency`: Mean event frequency in events/ns (if not static mode)
 - `use_bunch_crossing`: Enable bunch crossing time discretization
-- `fixed_time_offset`: Time in ns, from the timeframe start, given to every event of this source in place of a random one. No phase and no beam attachment is added to it. With `use_bunch_crossing: true` the timeframe is placed in the bunch pattern so that the crossing holding this time is a filled one (never in the abort gap). Unset by default
+- `fixed_crossing`: Crossing of the timeframe (0 = first) that every event of this source is placed in, in place of a random one. The timeframe is placed in the bunch pattern so that this crossing is a filled one (never in the abort gap); the event time is then built as for any other crossing (`global_phase`, beam attachment). Use it for a short timeframe around a found event. Unset by default
 - `attach_to_beam`: Enable beam attachment physics
 - `beam_angle`: Beam angle in radians for time-of-flight calculations
 - `beam_speed`: Beam speed in ns/mm

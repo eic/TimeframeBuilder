@@ -23,14 +23,12 @@ float DataSource::generateTimeOffset(
     std::mt19937 &rng) const {
   const auto &config = getConfig();
 
-  // A fixed time is used as is: no random draw, no phase, no beam attachment
-  if (config.fixed_time_offset) {
-    return *config.fixed_time_offset;
-  }
-
   float time_offset;
-  if (!populated_crossing_times.empty() && !config.already_merged &&
-      (config.use_bunch_crossing || config.attach_to_beam)) {
+  if (config.fixed_crossing && !config.already_merged) {
+    // The caller placed the timeframe so that this crossing is a filled one
+    time_offset = *config.fixed_crossing * bunch_crossing_period;
+  } else if (!populated_crossing_times.empty() && !config.already_merged &&
+             (config.use_bunch_crossing || config.attach_to_beam)) {
     std::uniform_int_distribution<size_t> uniform(
         0, populated_crossing_times.size() - 1);
     time_offset = populated_crossing_times[uniform(rng)];
@@ -41,7 +39,7 @@ float DataSource::generateTimeOffset(
 
   if (!config.already_merged) {
     // Apply bunch crossing if enabled
-    if (config.use_bunch_crossing) {
+    if (config.use_bunch_crossing || config.fixed_crossing) {
       time_offset += global_phase * bunch_crossing_period;
     }
 

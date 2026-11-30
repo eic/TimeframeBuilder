@@ -64,9 +64,9 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "                              Static events per timeframe\n"
       << "  --source:NAME:bunch_crossing BOOL\n"
       << "                              Enable bunch crossing (true/false)\n"
-      << "  --source:NAME:fixed_time_offset TIME\n"
-      << "                              Fixed time in ns for every event of the "
-         "source (default: random)\n"
+      << "  --source:NAME:fixed_crossing N\n"
+      << "                              Crossing of the timeframe for every "
+         "event of the source (default: random)\n"
       << "  --source:NAME:beam_attachment BOOL\n"
       << "                              Enable beam attachment (true/false)\n"
       << "  --source:NAME:beam_speed SPEED\n"
@@ -202,8 +202,8 @@ bool CommandLineParser::handleSourceOption(std::vector<SourceConfig> &sources,
     source->static_events_per_timeframe = std::stoul(value);
   } else if (property == "bunch_crossing") {
     source->use_bunch_crossing = parseBool(value);
-  } else if (property == "fixed_time_offset") {
-    source->fixed_time_offset = std::stof(value);
+  } else if (property == "fixed_crossing") {
+    source->fixed_crossing = std::stoul(value);
   } else if (property == "beam_attachment") {
     source->attach_to_beam = parseBool(value);
   } else if (property == "beam_speed") {
@@ -293,8 +293,8 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
       if (source_yaml["use_bunch_crossing"])
         source.use_bunch_crossing =
             source_yaml["use_bunch_crossing"].as<bool>();
-      if (source_yaml["fixed_time_offset"])
-        source.fixed_time_offset = source_yaml["fixed_time_offset"].as<float>();
+      if (source_yaml["fixed_crossing"])
+        source.fixed_crossing = source_yaml["fixed_crossing"].as<size_t>();
       if (source_yaml["attach_to_beam"])
         source.attach_to_beam = source_yaml["attach_to_beam"].as<bool>();
       if (source_yaml["beam_angle"])
@@ -341,8 +341,8 @@ void CommandLineParser::mergeCliSources(
         if (cli_source.use_bunch_crossing) {
           existing_source.use_bunch_crossing = cli_source.use_bunch_crossing;
         }
-        if (cli_source.fixed_time_offset) {
-          existing_source.fixed_time_offset = cli_source.fixed_time_offset;
+        if (cli_source.fixed_crossing) {
+          existing_source.fixed_crossing = cli_source.fixed_crossing;
         }
         if (cli_source.attach_to_beam) {
           existing_source.attach_to_beam = cli_source.attach_to_beam;
@@ -451,9 +451,8 @@ void CommandLineParser::printConfiguration(const MergerConfig &config) {
               << " events/ns" << std::endl;
     std::cout << "  Use bunch crossing: "
               << (source.use_bunch_crossing ? "true" : "false") << std::endl;
-    if (source.fixed_time_offset) {
-      std::cout << "  Fixed time offset: " << *source.fixed_time_offset << " ns"
-                << std::endl;
+    if (source.fixed_crossing) {
+      std::cout << "  Fixed crossing: " << *source.fixed_crossing << std::endl;
     }
     std::cout << "  Beam attachment: "
               << (source.attach_to_beam ? "true" : "false") << std::endl;
