@@ -28,11 +28,14 @@ private:
   static void printUsage(const char *program_name);
 
   /**
-   * Parse boolean values from strings (handles "true", "1", "yes", "on")
+   * Parse boolean values from strings (handles "true", "1", "yes", "on" and
+   * "false", "0", "no", "off", case-insensitively)
+   * @param option Name of the option the value belongs to, for error messages
    * @param value String representation of boolean
    * @return Boolean value
+   * @throws std::runtime_error if the value is not a boolean
    */
-  static bool parseBool(const std::string &value);
+  static bool parseBool(const std::string &option, const std::string &value);
 
   /**
    * Split comma-separated values into a vector
@@ -61,13 +64,15 @@ private:
   /**
    * Handle source-specific command-line options
    * @param sources Vector of source configurations
-   * @param option Option string (format: source:name:property)
-   * @param value Option value
-   * @return True if option was handled successfully
+   * @param option Option as given (format: --source:name:property)
+   * @param value Option value, or nullptr if no value was given
+   * @param next_arg Argument following the option when no value was given
+   * @throws std::runtime_error if the option or its value is invalid
    */
-  static bool handleSourceOption(std::vector<SourceConfig> &sources,
+  static void handleSourceOption(std::vector<SourceConfig> &sources,
                                  const std::string &option,
-                                 const std::string &value);
+                                 const std::string *value,
+                                 const std::string &next_arg);
 
   /**
    * Load configuration from YAML file

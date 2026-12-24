@@ -47,6 +47,25 @@ jobs:
           configs/
         retention-days: 1
 
+  test-cli-errors:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v6
+    - uses: cvmfs-contrib/github-action-cvmfs@v5
+    - name: Download build artifacts
+      uses: actions/download-artifact@v7
+      with:
+        name: timeframe-builder-binaries
+    - name: Fix permissions
+      run: chmod +x install/bin/timeframe_builder .github/scripts/test_cli_errors.sh
+    - name: Check error messages for invalid options and configuration
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          .github/scripts/test_cli_errors.sh ./install/bin/timeframe_builder
+
   epic-simulations:
     needs: build
     runs-on: ubuntu-24.04
