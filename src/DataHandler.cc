@@ -39,10 +39,9 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
     size_t entries_needed = source->getEntriesNeeded();
     if (!config.already_merged && !config.static_number_of_events &&
         (config.attach_to_beam || config.use_bunch_crossing)) {
-      entries_needed =
-          std::poisson_distribution<>(timeframe_duration * live_fraction *
-                                      config.mean_event_frequency)(
-              source->getRandomEngine());
+      entries_needed = std::poisson_distribution<>(
+          timeframe_duration * live_fraction *
+          config.mean_event_frequency)(source->getRandomEngine());
     }
     int events_consumed = 0;
 
