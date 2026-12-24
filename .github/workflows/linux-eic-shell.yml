@@ -123,6 +123,17 @@ jobs:
           wait $TF_PID
 
           ls -lh merged_ci_18x275.edm4hep.root
+    - name: Compare signal with a signal-only merge
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          # Same configuration and seed, but only the signal source has input
+          ./install/bin/timeframe_builder --config configs/config_ci.yml \
+            --output signal_ci_18x275.edm4hep.root \
+            --source:signal:input_files epic_sim_ci_signal.edm4hep.root
+          python3 .github/scripts/compare_signal.py \
+            signal_ci_18x275.edm4hep.root merged_ci_18x275.edm4hep.root
     - name: Upload EDM4hep merger output
       uses: actions/upload-artifact@v6
       with:
@@ -170,6 +181,17 @@ jobs:
           wait $TF_PID
 
           ls -lh merged_ci_18x275.hepmc3.tree.root
+    - name: Compare signal with a signal-only merge
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          # Same configuration and seed, but only the signal source has input
+          ./install/bin/timeframe_builder --config configs/config_ci.yml \
+            --output signal_ci_18x275.hepmc3.tree.root \
+            --source:signal:input_files ${{env.XROOTD_SERVER}}${{env.HEPMC3_PATH}}${{env.HEPMC3_SIGNAL_PATH}}
+          python3 .github/scripts/compare_signal.py \
+            signal_ci_18x275.hepmc3.tree.root merged_ci_18x275.hepmc3.tree.root
     - name: Upload HepMC3 merger output
       uses: actions/upload-artifact@v6
       with:
