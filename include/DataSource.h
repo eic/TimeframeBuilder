@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MergerConfig.h"
+#include <cstdint>
 #include <memory>
 #include <random>
 #include <string>
@@ -42,8 +43,20 @@ public:
   virtual void loadEvent(size_t event_index) = 0;
   void UpdateTimeOffset(float timeframe_duration, float bunch_crossing_period,
                         float global_phase,
-                        const std::vector<float> &populated_crossing_times,
-                        std::mt19937 &rng);
+                        const std::vector<float> &populated_crossing_times);
+
+  /**
+   * Reseed this source's random engine for one timeframe.
+   *
+   * The stream depends only on (seed, timeframe number, source name,
+   * occurrence of that name), never on which other sources are configured or
+   * on their order. See RandomStreams.h.
+   */
+  void seedRandomEngine(std::uint64_t seed, std::uint64_t timeframe_number);
+  std::mt19937 &getRandomEngine() { return rng_; }
+  void setStreamOccurrence(std::uint32_t occurrence) {
+    stream_occurrence_ = occurrence;
+  }
 
   // Configuration access
   const SourceConfig &getConfig() const { return *config_; }
@@ -69,6 +82,11 @@ protected:
 
   // Time offset state (shared across implementations)
   float current_time_offset_ = 0.0f;
+
+  // Random engine owned by this source (see seedRandomEngine)
+  std::mt19937 rng_;
+  // 0 for the first source with this name, 1 for the second, ...
+  std::uint32_t stream_occurrence_ = 0;
 
   // Structure to hold vertex position
   struct VertexPosition {
