@@ -52,14 +52,16 @@ public:
    * @param timeframe_duration Duration of the timeframe in ns
    * @param bunch_crossing_period Bunch crossing period in ns
    * @param global_phase Bunch crossing global_phase fraction of crossing period
-   * @param gen Random number generator
+   * @param frame_rng Random engine for draws that belong to the timeframe as
+   *        a whole (bunch pattern phase). Per-source draws use each source's
+   *        own engine.
    */
   virtual void mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
                            size_t timeframe_number, float timeframe_duration,
                            float bunch_crossing_period, float global_phase,
                            size_t crossings_per_rev,
                            const std::vector<bool> &bunch_pattern,
-                           std::mt19937 &gen) final;
+                           std::mt19937 &frame_rng) final;
 
   /**
    * Write the completed timeframe to output

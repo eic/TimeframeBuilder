@@ -1,10 +1,18 @@
 // DataSource.cc - Base class implementation for shared functionality
 #include "DataSource.h"
+#include "RandomStreams.h"
 #include <cmath>
+
+void DataSource::seedRandomEngine(std::uint64_t seed,
+                                  std::uint64_t timeframe_number) {
+  random_streams::seed(rng_, seed, timeframe_number,
+                       random_streams::Domain::Source, getName(),
+                       stream_occurrence_);
+}
 
 void DataSource::UpdateTimeOffset(
     float timeframe_duration, float bunch_crossing_period, float global_phase,
-    const std::vector<float> &populated_crossing_times, std::mt19937 &rng) {
+    const std::vector<float> &populated_crossing_times) {
   float distance = 0.0f;
 
   // Calculate beam distance if needed (format-specific)
@@ -14,7 +22,7 @@ void DataSource::UpdateTimeOffset(
 
   current_time_offset_ =
       generateTimeOffset(distance, timeframe_duration, bunch_crossing_period,
-                         global_phase, populated_crossing_times, rng);
+                         global_phase, populated_crossing_times, rng_);
 }
 
 float DataSource::generateTimeOffset(
