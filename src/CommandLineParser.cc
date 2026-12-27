@@ -662,9 +662,22 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
   // Merge CLI sources with existing config sources
   mergeCliSources(config, cli_sources);
 
-  // Command-line input files override YAML - add to default source
+  // Positional input files form a default source of their own, so its name must
+  // not be in use already
   for (int i = optind; i < new_argc; i++) {
     default_source.input_files.push_back(new_argv[i]);
+  }
+
+  if (!default_source.input_files.empty() &&
+      std::any_of(config.sources.begin(), config.sources.end(),
+                  [&](const SourceConfig &source) {
+                    return source.name == default_source.name;
+                  })) {
+    throw std::runtime_error(
+        "duplicate source name '" + default_source.name +
+        "': input files without --source:NAME:input_files form a source named "
+        "'" +
+        default_source.name + "', which is already defined");
   }
 
   // If we have command-line files or no sources from any method, add default

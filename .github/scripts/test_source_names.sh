@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # Check that timeframe_builder accepts the sources in a configuration file as a
-# list or as a dictionary, and that it rejects duplicate source names.
+# list or as a dictionary, and that it rejects duplicate source names, also when
+# they come from input files on the command line.
 #
 # Usage: test_source_names.sh [path/to/timeframe_builder]
 
@@ -30,13 +31,15 @@ parsed() {
     sed -n '/^=== Timeframe Merger Configuration/,/^=====*$/p'
 }
 
-# expect_error DESCRIPTION MESSAGE, with the config file on stdin
+# expect_error DESCRIPTION MESSAGE ARGS..., with the config file on stdin
 expect_error() {
-  local output status
+  local description=$1 message=$2 output status
+  shift 2
   cat > "$CONFIG"
-  output=$("$BIN" --config "$CONFIG" --output "$WORKDIR/out.edm4hep.root" 2>&1)
+  output=$("$BIN" --config "$CONFIG" --output "$WORKDIR/out.edm4hep.root" "$@" \
+    2>&1)
   status=$?
-  report "$1" "status 1, Error: $2" \
+  report "$description" "status 1, Error: $message" \
     "status $status, $(printf '%s\n' "$output" | tail -n 1)"
 }
 
@@ -124,6 +127,25 @@ expect_error "scalar sources" \
   "'sources' in $CONFIG must be a list or a dictionary of sources" << 'EOF'
 sources: missing_s.edm4hep.root
 EOF
+
+# Input files without --source:NAME:input_files form a source named 'signal'
+POSITIONAL="duplicate source name 'signal': input files without \
+--source:NAME:input_files form a source named 'signal', which is already defined"
+expect_error "positional input file next to signal in list" "$POSITIONAL" \
+  extra.edm4hep.root <<< "$LIST"
+expect_error "positional input file next to signal in dictionary" \
+  "$POSITIONAL" extra.edm4hep.root <<< "$DICTIONARY"
+expect_error "positional input file next to signal without input files" \
+  "$POSITIONAL" extra.edm4hep.root <<< 'sources: [{name: signal}]'
+expect_error "positional input file next to --source:signal" "$POSITIONAL" \
+  --source:signal:frequency 0.5 extra.edm4hep.root <<< ''
+
+BACKGROUND='sources: [{name: background, input_files: [missing_b.edm4hep.root]}]'
+report "positional input file next to background" \
+  $'  Name: background\n  Name: signal' \
+  "$(parsed extra.edm4hep.root <<< "$BACKGROUND" | grep '^  Name:')"
+report "positional input file only" "  Name: signal" \
+  "$(parsed extra.edm4hep.root <<< '' | grep '^  Name:')"
 
 # yaml-cpp itself may reject repeated keys, so do not check the message
 cat > "$CONFIG" << 'EOF'

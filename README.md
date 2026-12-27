@@ -233,9 +233,11 @@ Command-line arguments override YAML configuration values, allowing flexible usa
 
 ### Pattern 2: Config File with Additional Input Files
 ```bash
-# Use config file and add more input files from command line
-./install/bin/timeframe_builder --config config.yml additional_input.root more_files.root
+# Use config file and add more input files from command line, as a new source
+./install/bin/timeframe_builder --config config.yml --source:extra:input_files additional_input.root,more_files.root
 ```
+
+Input files given without `--source:NAME:input_files` form a source named `signal`. This is an error if a `signal` source is already defined in the configuration file or with `--source:signal` options.
 
 ### Pattern 3: Minimal Config with CLI Parameters
 ```bash
@@ -383,8 +385,8 @@ Use configuration file but override specific parameters:
 # Override output file and number of timeframes
 ./install/bin/timeframe_builder --config config.yml -o custom_output.root -n 500
 
-# Add additional input files to those specified in config
-./install/bin/timeframe_builder --config config.yml extra_input.root
+# Add additional input files to those specified in config, as a new source
+./install/bin/timeframe_builder --config config.yml --source:extra:input_files extra_input.root
 
 # Override timing parameters
 ./install/bin/timeframe_builder --config config.yml -d 5000.0 -p 500.0
