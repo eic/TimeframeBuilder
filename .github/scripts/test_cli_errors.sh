@@ -349,6 +349,40 @@ expect_accepted "YAML value without command-line override" \
   "  Repeat on EOF: true" \
   --config "$CFG" --source:bg1:frequency 1.0
 
+cat > "$CFG" <<YAML
+output_file: yaml.edm4hep.root
+max_events: 50
+random_seed: 1
+timeframe_duration: 1000.0
+bunch_crossing_period: 20.0
+global_phase: 0.25
+crossings_per_rev: 1000
+abort_gap: 50
+filled_crossings: 4
+sources:
+  - name: bg1
+    input_files: [$WORKDIR/does_not_exist.edm4hep.root]
+YAML
+# Each option must win over YAML, whether it comes before or after --config
+while IFS='|' read -r option value line; do
+  expect_accepted "$option before --config overrides YAML" "$line" \
+    "$option" "$value" --config "$CFG"
+  expect_accepted "$option after --config overrides YAML" "$line" \
+    --config "$CFG" "$option" "$value"
+done <<OPTIONS
+--output|$WORKDIR/cli.edm4hep.root|Output file: $WORKDIR/cli.edm4hep.root
+--nevents|500|Max events: 500
+--random-seed|7|Random seed: 7
+--duration|3000|Timeframe duration: 3000 ns
+--bunch-period|10|Bunch crossing period: 10 ns
+--global-phase|0.75|Crossing global phase: 0.75
+--crossings-per-rev|900|Crossings per revolution: 900
+--abort-gap|60|Abort gap: 60 crossings
+--filled-crossings|2|Filled crossings: 2
+OPTIONS
+expect_accepted "YAML value without general option" "Max events: 50" \
+  --config "$CFG" --random-seed 7
+
 echo
 echo "$npass passed, $nfail failed"
 [ "$nfail" -eq 0 ]

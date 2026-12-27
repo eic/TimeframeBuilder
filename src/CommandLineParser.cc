@@ -8,6 +8,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <yaml-cpp/yaml.h>
 
 using config_values::parseBool;
@@ -515,82 +516,16 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
   int option_index = 0;
   opterr = 0; // errors are reported below, naming the option
 
+  // Set the other options aside too, since the YAML configuration that they
+  // override has to be loaded first
+  std::vector<std::pair<int, std::string>> general_options;
+
   // The leading ':' makes getopt return ':' for a missing option argument
   while ((opt = getopt_long(new_argc, new_argv, ":o:n:d:f:p:g:r:a:l:bse:hv",
                             long_options, &option_index)) != -1) {
-    const std::string name = optionName(opt);
     switch (opt) {
     case 1004:
       config_file = optarg;
-      break;
-    case 'o':
-      config.output_file = optarg;
-      break;
-    case 'n':
-      config.max_events = parseNumber<size_t>(name, optarg);
-      break;
-    case 'd':
-      config.timeframe_duration =
-          parseNumber<float>(name, optarg, Range::Positive);
-      break;
-    case 'f':
-      default_source.mean_event_frequency =
-          parseNumber<float>(name, optarg, Range::NonNegative);
-      break;
-    case 'p':
-      config.bunch_crossing_period =
-          parseNumber<float>(name, optarg, Range::Positive);
-      break;
-    case 'g':
-      config.global_phase = parseNumber<float>(name, optarg);
-      break;
-    case 'r':
-      config.crossings_per_rev =
-          parseNumber<size_t>(name, optarg, Range::Positive);
-      break;
-    case 'a':
-      config.abort_gap = parseNumber<size_t>(name, optarg);
-      break;
-    case 'l':
-      config.filled_crossings =
-          parseNumber<size_t>(name, optarg, Range::Positive);
-      break;
-    case 'b':
-      default_source.use_bunch_crossing = true;
-      break;
-    case 's':
-      default_source.static_number_of_events = true;
-      break;
-    case 'e':
-      default_source.static_events_per_timeframe =
-          parseNumber<size_t>(name, optarg);
-      break;
-    case 1000:
-      default_source.attach_to_beam = true;
-      break;
-    case 1001:
-      default_source.beam_speed = parseNumber<float>(name, optarg);
-      break;
-    case 1002:
-      default_source.beam_spread =
-          parseNumber<float>(name, optarg, Range::NonNegative);
-      break;
-    case 1003:
-      default_source.generator_status_offset =
-          parseNumber<int32_t>(name, optarg);
-      break;
-    case 1006:
-      default_source.keep_weight = parseBool(name, optarg);
-      break;
-    case 1005:
-      config.random_seed = parseNumber<unsigned int>(name, optarg);
-      break;
-    case 1008:
-      config.writer = optarg;
-      if (config.writer != "root") {
-        throw std::runtime_error("Invalid --writer value: '" + config.writer +
-                                 "'. Must be 'root'.");
-      }
       break;
     case 'h':
       printUsage(new_argv[0]);
@@ -602,7 +537,7 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
     case ':':
       throw std::runtime_error("missing value for " + optionName(optopt) +
                                " (use --help for usage)");
-    default: {
+    case '?': {
       // Unknown short options are reported in optopt; for unknown or
       // ambiguous long options the offending argument is the previous one
       std::string bad = new_argv[optind - 1];
@@ -613,12 +548,90 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
                                "value for an option without one: '" +
                                bad + "' (use --help for usage)");
     }
+    default:
+      general_options.emplace_back(opt, optarg != nullptr ? optarg : "");
     }
   }
 
   // If config_file specified, parse YAML
   if (!config_file.empty()) {
     loadYAMLConfig(config_file, config);
+  }
+
+  // General options override the values from YAML
+  for (const auto &[code, value] : general_options) {
+    const std::string name = optionName(code);
+    switch (code) {
+    case 'o':
+      config.output_file = value;
+      break;
+    case 'n':
+      config.max_events = parseNumber<size_t>(name, value);
+      break;
+    case 'd':
+      config.timeframe_duration =
+          parseNumber<float>(name, value, Range::Positive);
+      break;
+    case 'f':
+      default_source.mean_event_frequency =
+          parseNumber<float>(name, value, Range::NonNegative);
+      break;
+    case 'p':
+      config.bunch_crossing_period =
+          parseNumber<float>(name, value, Range::Positive);
+      break;
+    case 'g':
+      config.global_phase = parseNumber<float>(name, value);
+      break;
+    case 'r':
+      config.crossings_per_rev =
+          parseNumber<size_t>(name, value, Range::Positive);
+      break;
+    case 'a':
+      config.abort_gap = parseNumber<size_t>(name, value);
+      break;
+    case 'l':
+      config.filled_crossings =
+          parseNumber<size_t>(name, value, Range::Positive);
+      break;
+    case 'b':
+      default_source.use_bunch_crossing = true;
+      break;
+    case 's':
+      default_source.static_number_of_events = true;
+      break;
+    case 'e':
+      default_source.static_events_per_timeframe =
+          parseNumber<size_t>(name, value);
+      break;
+    case 1000:
+      default_source.attach_to_beam = true;
+      break;
+    case 1001:
+      default_source.beam_speed = parseNumber<float>(name, value);
+      break;
+    case 1002:
+      default_source.beam_spread =
+          parseNumber<float>(name, value, Range::NonNegative);
+      break;
+    case 1003:
+      default_source.generator_status_offset =
+          parseNumber<int32_t>(name, value);
+      break;
+    case 1006:
+      default_source.keep_weight = parseBool(name, value);
+      break;
+    case 1005:
+      config.random_seed = parseNumber<unsigned int>(name, value);
+      break;
+    case 1008:
+      config.writer = value;
+      if (config.writer != "root") {
+        throw std::runtime_error("Invalid --writer value: '" + config.writer +
+                                 "'. Must be 'root'.");
+      }
+      break;
+    }
   }
 
   // Source options add to or override the sources from YAML
