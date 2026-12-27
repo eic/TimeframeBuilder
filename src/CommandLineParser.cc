@@ -1,173 +1,21 @@
 #include "CommandLineParser.h"
+#include "ConfigValues.h"
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
-#include <cmath>
 #include <cstdlib>
 #include <getopt.h>
-#include <glob.h>
 #include <iostream>
-#include <limits>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <yaml-cpp/yaml.h>
 
+using config_values::parseBool;
+using config_values::parseNumber;
+using config_values::Range;
+using config_values::readYAML;
+
 namespace {
-
-// Additional constraint on a numeric value
-enum class Range { Any, NonNegative, Positive };
-
-// Human-readable description of what a value of type T should look like
-template <typename T> std::string expectedText(Range range) {
-  if constexpr (std::is_same_v<T, bool>) {
-    return "true or false";
-  } else if constexpr (std::is_same_v<T, std::string>) {
-    return "a string";
-  } else {
-    const std::string noun = std::is_floating_point_v<T> ? "number" : "integer";
-    if (range == Range::Positive) {
-      return "a positive " + noun;
-    }
-    if (range == Range::NonNegative || std::is_unsigned_v<T>) {
-      return "a non-negative " + noun;
-    }
-    return std::is_floating_point_v<T> ? "a number" : "an integer";
-  }
-}
-
-// Report a value that cannot be used for the option or key `where`. The value
-// is quoted so that an empty string is visible.
-[[noreturn]] void throwBadValue(const std::string &where,
-                                const std::string &value,
-                                const std::string &expected,
-                                const std::string &reason = "") {
-  std::string message =
-      "invalid value '" + value + "' for " + where + ": expected " + expected;
-  if (!reason.empty()) {
-    message += " (" + reason + ")";
-  }
-  throw std::runtime_error(message);
-}
-
-// Check an already converted value against the range constraint
-template <typename T>
-void checkRange(const std::string &where, const std::string &text, T value,
-                Range range) {
-  if constexpr (std::is_floating_point_v<T>) {
-    if (!std::isfinite(value)) {
-      throwBadValue(where, text, expectedText<T>(range), "value is not finite");
-    }
-  }
-  if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-    if (range != Range::Any && value < T{0}) {
-      throwBadValue(where, text, expectedText<T>(range), "value is negative");
-    }
-    if (range == Range::Positive && value == T{0}) {
-      throwBadValue(where, text, expectedText<T>(range), "value is zero");
-    }
-  }
-}
-
-// Convert the whole string `text` to a number of type T, or throw an error
-// that names the option or key `where`, the value, and what was expected.
-// Unlike std::stof and friends this rejects trailing characters ("12abc").
-template <typename T>
-T parseNumber(const std::string &where, const std::string &text,
-              Range range = Range::Any) {
-  const std::string expected = expectedText<T>(range);
-  if (text.empty()) {
-    throwBadValue(where, text, expected, "value is empty");
-  }
-
-  const char *begin = text.c_str();
-  char *end = nullptr;
-  bool out_of_range = false;
-  T value{};
-  errno = 0;
-  if constexpr (std::is_floating_point_v<T>) {
-    if constexpr (std::is_same_v<T, float>) {
-      value = std::strtof(begin, &end);
-    } else {
-      value = std::strtod(begin, &end);
-    }
-    out_of_range = (errno == ERANGE);
-  } else if constexpr (std::is_unsigned_v<T>) {
-    const unsigned long long parsed = std::strtoull(begin, &end, 10);
-    // strtoull silently wraps negative values around
-    const size_t first = text.find_first_not_of(" \t\n\v\f\r");
-    if (end != begin && text[first] == '-') {
-      throwBadValue(where, text, expected, "value is negative");
-    }
-    out_of_range = (errno == ERANGE) || parsed > std::numeric_limits<T>::max();
-    value = static_cast<T>(parsed);
-  } else {
-    const long long parsed = std::strtoll(begin, &end, 10);
-    out_of_range = (errno == ERANGE) ||
-                   parsed < std::numeric_limits<T>::min() ||
-                   parsed > std::numeric_limits<T>::max();
-    value = static_cast<T>(parsed);
-  }
-
-  if (end == begin) {
-    throwBadValue(where, text, expected,
-                  std::is_floating_point_v<T> ? "not a number"
-                                              : "not an integer");
-  }
-  if (*end != '\0') {
-    throwBadValue(where, text, expected,
-                  "unexpected characters '" + std::string(end) +
-                      "' after the number");
-  }
-  if (out_of_range) {
-    throwBadValue(where, text, expected, "value is out of range");
-  }
-  checkRange(where, text, value, range);
-  return value;
-}
-
-// Text of a YAML node for use in error messages
-std::string yamlText(const YAML::Node &node) {
-  if (node.IsScalar()) {
-    return node.Scalar();
-  }
-  if (node.IsSequence()) {
-    return "<list>";
-  }
-  if (node.IsMap()) {
-    return "<map>";
-  }
-  return "";
-}
-
-// Read parent[key] into `out` if the key is present, or throw an error that
-// names the key, its context (file, line, source), the value, and what was
-// expected.
-template <typename T>
-void readYAML(const YAML::Node &parent, const std::string &key,
-              const std::string &context, T &out, Range range = Range::Any) {
-  const YAML::Node node = parent[key];
-  if (!node) {
-    return;
-  }
-  // The position of an empty value is where the next token starts, which
-  // would be misleading
-  const std::string where =
-      "'" + key + "' " + context +
-      (node.IsNull() ? "" : " line " + std::to_string(node.Mark().line + 1));
-  const std::string text = yamlText(node);
-  T value{};
-  try {
-    value = node.as<T>();
-  } catch (const YAML::Exception &) {
-    throwBadValue(where, text, expectedText<T>(range),
-                  node.IsNull() ? "value is empty" : "");
-  }
-  checkRange(where, text, value, range);
-  out = value;
-}
 
 // Properties accepted as --source:NAME:PROPERTY
 const char *const kSourceProperties =
@@ -195,7 +43,7 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "  -n, --nevents N             Maximum number of timeframes to "
          "generate (default: 100)\n"
       << "  -d, --duration TIME         Timeframe duration in ns (default: "
-         "20.0)\n"
+         "2000.0)\n"
       << "  -p, --bunch-period PERIOD   Bunch crossing period in ns (default: "
          "10.152)\n"
       << "  -g, --global-phase PHASE    Global phase adjustment in fraction of "
@@ -266,67 +114,6 @@ void CommandLineParser::printUsage(const char *program_name) {
          "true --source:bg:events_per_frame 2\n";
 }
 
-bool CommandLineParser::parseBool(const std::string &option,
-                                  const std::string &value) {
-  std::string lower_value = value;
-  std::transform(lower_value.begin(), lower_value.end(), lower_value.begin(),
-                 ::tolower);
-  if (lower_value == "true" || lower_value == "1" || lower_value == "yes" ||
-      lower_value == "on") {
-    return true;
-  }
-  if (lower_value == "false" || lower_value == "0" || lower_value == "no" ||
-      lower_value == "off") {
-    return false;
-  }
-  throwBadValue(option, value, "true or false (or 1/0, yes/no, on/off)",
-                value.empty() ? "value is empty" : "");
-}
-
-std::vector<std::string>
-CommandLineParser::splitCommaSeparated(const std::string &value) {
-  std::vector<std::string> result;
-  std::stringstream ss(value);
-  std::string item;
-  while (std::getline(ss, item, ',')) {
-    if (!item.empty()) {
-      result.push_back(item);
-    }
-  }
-  return result;
-}
-
-std::vector<std::string> CommandLineParser::expandGlobPatterns(
-    const std::vector<std::string> &patterns) {
-  std::vector<std::string> expanded_files;
-  for (const auto &pattern : patterns) {
-    glob_t glob_result{};
-    int ret = glob(pattern.c_str(), GLOB_TILDE, nullptr, &glob_result);
-
-    if (ret == 0) {
-      // matched files
-      for (size_t i = 0; i < glob_result.gl_pathc; ++i) {
-        expanded_files.emplace_back(glob_result.gl_pathv[i]);
-      }
-    } else if (ret == GLOB_NOMATCH) {
-      bool has_wildcard = pattern.find_first_of("*?[") != std::string::npos;
-
-      if (has_wildcard) {
-        std::cerr << "Warning: No files matched wildcard pattern: " << pattern
-                  << std::endl;
-      } else {
-        // treat as literal filename (local or XRootD)
-        expanded_files.emplace_back(pattern);
-      }
-    } else {
-      std::cerr << "Error: glob() failed for pattern: " << pattern << std::endl;
-    }
-
-    globfree(&glob_result);
-  }
-  return expanded_files;
-}
-
 SourceConfig *
 CommandLineParser::findOrCreateSource(std::vector<SourceConfig> &sources,
                                       const std::string &name) {
@@ -342,10 +129,10 @@ CommandLineParser::findOrCreateSource(std::vector<SourceConfig> &sources,
   return &sources.back();
 }
 
-void CommandLineParser::handleSourceOption(std::vector<SourceConfig> &sources,
-                                           const std::string &option,
-                                           const std::string *value_ptr,
-                                           const std::string &next_arg) {
+void CommandLineParser::applySourceOption(std::vector<SourceConfig> &sources,
+                                          const SourceOption &source_option) {
+  const std::string &option = source_option.option;
+
   // Expected format: --source:name or --source:name:property
   const std::string rest = option.substr(std::string("--source:").size());
   const size_t second_colon = rest.find(':');
@@ -371,20 +158,20 @@ void CommandLineParser::handleSourceOption(std::vector<SourceConfig> &sources,
                              "': valid properties are " + kSourceProperties);
   }
 
-  if (value_ptr == nullptr) {
+  if (!source_option.value) {
     std::string message = "missing value for " + option;
-    if (!next_arg.empty()) {
-      message += " (it is followed by '" + next_arg + "')";
+    if (!source_option.next_arg.empty()) {
+      message += " (it is followed by '" + source_option.next_arg + "')";
     }
     throw std::runtime_error(message);
   }
-  const std::string &value = *value_ptr;
+  const std::string &value = *source_option.value;
 
   SourceConfig *source = findOrCreateSource(sources, source_name);
 
   if (property == "input_files") {
-    std::vector<std::string> files = splitCommaSeparated(value);
-    source->input_files = expandGlobPatterns(files);
+    source->input_files = config_values::expandGlobPatterns(
+        config_values::splitCommaSeparated(value));
   } else if (property == "skip") {
     source->skip = parseNumber<long long>(option, value, Range::NonNegative);
   } else if (property == "frequency") {
@@ -502,23 +289,8 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
                                  SourceConfig{}.name + "')");
       }
       const std::string source_context = "of " + label;
-      if (source_yaml["input_files"]) {
-        for (const auto &f : source_yaml["input_files"]) {
-          std::string pattern;
-          try {
-            pattern = f.as<std::string>();
-          } catch (const YAML::Exception &) {
-            throwBadValue("'input_files' " + source_context + " line " +
-                              std::to_string(f.Mark().line + 1),
-                          yamlText(f), "a file name");
-          }
-          std::vector<std::string> expanded_files =
-              expandGlobPatterns({pattern});
-          source.input_files.insert(source.input_files.end(),
-                                    expanded_files.begin(),
-                                    expanded_files.end());
-        }
-      }
+      config_values::readYAMLFiles(source_yaml, "input_files", source_context,
+                                   source.input_files);
       readYAML(source_yaml, "skip", source_context, source.skip,
                Range::NonNegative);
       readYAML(source_yaml, "already_merged", source_context,
@@ -540,77 +312,10 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
       readYAML(source_yaml, "generator_status_offset", source_context,
                source.generator_status_offset);
       readYAML(source_yaml, "keep_weight", source_context, source.keep_weight);
+      readYAML(source_yaml, "tree_name", source_context, source.tree_name);
       readYAML(source_yaml, "repeat_on_eof", source_context,
                source.repeat_on_eof);
       config.sources.push_back(source);
-    }
-  }
-}
-
-void CommandLineParser::mergeCliSources(
-    MergerConfig &config, const std::vector<SourceConfig> &cli_sources) {
-  // CLI sources can override YAML sources with the same name
-  for (const auto &cli_source : cli_sources) {
-    bool found = false;
-    for (auto &existing_source : config.sources) {
-      if (existing_source.name == cli_source.name) {
-        // Override YAML source with CLI values (only non-default values)
-        if (!cli_source.input_files.empty()) {
-          existing_source.input_files = cli_source.input_files;
-        }
-        if (cli_source.mean_event_frequency != 1.0f) {
-          existing_source.mean_event_frequency =
-              cli_source.mean_event_frequency;
-        }
-        if (cli_source.static_number_of_events) {
-          existing_source.static_number_of_events =
-              cli_source.static_number_of_events;
-        }
-        if (cli_source.static_events_per_timeframe != 1) {
-          existing_source.static_events_per_timeframe =
-              cli_source.static_events_per_timeframe;
-        }
-        if (cli_source.use_bunch_crossing) {
-          existing_source.use_bunch_crossing = cli_source.use_bunch_crossing;
-        }
-        if (cli_source.attach_to_beam) {
-          existing_source.attach_to_beam = cli_source.attach_to_beam;
-        }
-        if (cli_source.beam_speed != 299.792458f) {
-          existing_source.beam_speed = cli_source.beam_speed;
-        }
-        if (cli_source.beam_spread != 0.0f) {
-          existing_source.beam_spread = cli_source.beam_spread;
-        }
-        if (cli_source.generator_status_offset != 0) {
-          existing_source.generator_status_offset =
-              cli_source.generator_status_offset;
-        }
-        if (cli_source.keep_weight) {
-          existing_source.keep_weight = cli_source.keep_weight;
-        }
-        if (cli_source.skip != 0) {
-          existing_source.skip = cli_source.skip;
-        }
-        if (cli_source.already_merged) {
-          existing_source.already_merged = cli_source.already_merged;
-        }
-        if (cli_source.tree_name != "events") {
-          existing_source.tree_name = cli_source.tree_name;
-        }
-        if (cli_source.beam_angle != 0.0f) {
-          existing_source.beam_angle = cli_source.beam_angle;
-        }
-        if (cli_source.repeat_on_eof) {
-          existing_source.repeat_on_eof = cli_source.repeat_on_eof;
-        }
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      // Add new CLI source
-      config.sources.push_back(cli_source);
     }
   }
 }
@@ -737,9 +442,10 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
   MergerConfig config;
   SourceConfig default_source; // Default source config
   std::string config_file = "";
-  std::vector<SourceConfig> cli_sources; // Sources defined via CLI
+  std::vector<SourceOption> source_options; // --source:... options
 
-  // First pass: extract source-specific options and process them separately
+  // First pass: set source-specific options aside, to apply them on top of the
+  // YAML configuration
   std::vector<char *> remaining_args;
   remaining_args.push_back(argv[0]); // program name
 
@@ -747,19 +453,15 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
     std::string arg = argv[i];
 
     if (arg.find("--source:") == 0) {
-      // Handle source-specific option
-      std::string value = "";
-      bool has_value = false;
-      const std::string next_arg = (i + 1 < argc) ? argv[i + 1] : "";
-
-      if (i + 1 < argc && !looksLikeOption(argv[i + 1])) {
-        value = argv[i + 1];
-        has_value = true;
-        i++; // Skip the value argument
+      SourceOption source_option{arg, std::nullopt, ""};
+      if (i + 1 < argc) {
+        if (looksLikeOption(argv[i + 1])) {
+          source_option.next_arg = argv[i + 1];
+        } else {
+          source_option.value = argv[++i];
+        }
       }
-
-      handleSourceOption(cli_sources, arg, has_value ? &value : nullptr,
-                         has_value ? "" : next_arg);
+      source_options.push_back(source_option);
     } else {
       // Regular argument - keep for standard processing
       remaining_args.push_back(argv[i]);
@@ -919,8 +621,10 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
     loadYAMLConfig(config_file, config);
   }
 
-  // Merge CLI sources with existing config sources
-  mergeCliSources(config, cli_sources);
+  // Source options add to or override the sources from YAML
+  for (const auto &source_option : source_options) {
+    applySourceOption(config.sources, source_option);
+  }
 
   // Positional input files form a default source of their own, so its name must
   // not be in use already
@@ -942,8 +646,7 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
 
   // If we have command-line files or no sources from any method, add default
   // source
-  if (!default_source.input_files.empty() ||
-      (config.sources.empty() && cli_sources.empty())) {
+  if (!default_source.input_files.empty() || config.sources.empty()) {
     config.sources.push_back(default_source);
   }
 

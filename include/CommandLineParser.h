@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MergerConfig.h"
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,31 +29,6 @@ private:
   static void printUsage(const char *program_name);
 
   /**
-   * Parse boolean values from strings (handles "true", "1", "yes", "on" and
-   * "false", "0", "no", "off", case-insensitively)
-   * @param option Name of the option the value belongs to, for error messages
-   * @param value String representation of boolean
-   * @return Boolean value
-   * @throws std::runtime_error if the value is not a boolean
-   */
-  static bool parseBool(const std::string &option, const std::string &value);
-
-  /**
-   * Split comma-separated values into a vector
-   * @param value Comma-separated string
-   * @return Vector of individual values
-   */
-  static std::vector<std::string> splitCommaSeparated(const std::string &value);
-
-  /**
-   * Expand glob patterns in file paths (e.g., "*.root") to actual file lists
-   * @param patterns Vector of glob patterns
-   * @return Vector of expanded file paths
-   */
-  static std::vector<std::string>
-  expandGlobPatterns(const std::vector<std::string> &patterns);
-
-  /**
    * Find or create a source configuration by name
    * @param sources Vector of source configurations
    * @param name Name of the source
@@ -61,18 +37,21 @@ private:
   static SourceConfig *findOrCreateSource(std::vector<SourceConfig> &sources,
                                           const std::string &name);
 
+  /// A --source:NAME[:PROPERTY] option as given on the command line
+  struct SourceOption {
+    std::string option;
+    std::optional<std::string> value;
+    std::string next_arg; ///< Argument that follows if there is no value
+  };
+
   /**
-   * Handle source-specific command-line options
+   * Apply a source-specific command-line option, overriding any earlier value
    * @param sources Vector of source configurations
-   * @param option Option as given (format: --source:name:property)
-   * @param value Option value, or nullptr if no value was given
-   * @param next_arg Argument following the option when no value was given
+   * @param source_option Option to apply
    * @throws std::runtime_error if the option or its value is invalid
    */
-  static void handleSourceOption(std::vector<SourceConfig> &sources,
-                                 const std::string &option,
-                                 const std::string *value,
-                                 const std::string &next_arg);
+  static void applySourceOption(std::vector<SourceConfig> &sources,
+                                const SourceOption &source_option);
 
   /**
    * Load configuration from YAML file
@@ -84,15 +63,6 @@ private:
    */
   static void loadYAMLConfig(const std::string &config_file,
                              MergerConfig &config);
-
-  /**
-   * Merge CLI-specified sources with YAML-loaded sources
-   * CLI sources can override YAML sources with the same name
-   * @param config MergerConfig to merge into
-   * @param cli_sources Sources specified on command line
-   */
-  static void mergeCliSources(MergerConfig &config,
-                              const std::vector<SourceConfig> &cli_sources);
 
   /**
    * Validate the final configuration has required input files

@@ -247,6 +247,45 @@ expect_error "YAML list where a number is expected" \
   "invalid value '<list>' for 'timeframe_duration' in $CFG line 1: expected a positive number" \
   --config "$CFG"
 
+cat > "$CFG" <<YAML
+sources:
+  - name: bg1
+    input_files: background.edm4hep.root
+YAML
+expect_error "single YAML file name instead of a list" \
+  "invalid value 'background.edm4hep.root' for 'input_files' of source 'bg1' in $CFG line 3: expected a list of file names" \
+  --config "$CFG"
+
+cat > "$CFG" <<YAML
+sources:
+  - name: bg1
+    input_files:
+      - background.edm4hep.root
+      - [nested.edm4hep.root]
+YAML
+expect_error "nested list in YAML file names" \
+  "invalid value '<list>' for 'input_files' of source 'bg1' in $CFG line 5: expected a file name" \
+  --config "$CFG"
+
+cat > "$CFG" <<YAML
+sources:
+  bg1:
+    skip: -3
+YAML
+expect_error "invalid value in dictionary of sources" \
+  "invalid value '-3' for 'skip' of source 'bg1' in $CFG line 3: expected a non-negative integer (value is negative)" \
+  --config "$CFG"
+
+# tree_name used to be ignored in YAML
+cat > "$CFG" <<YAML
+sources:
+  - name: bg1
+    tree_name: [events]
+YAML
+expect_error "YAML list where a tree name is expected" \
+  "invalid value '<list>' for 'tree_name' of source 'bg1' in $CFG line 3: expected a string" \
+  --config "$CFG"
+
 expect_error "missing config file" \
   "cannot read config file '$WORKDIR/missing.yml'" \
   --config "$WORKDIR/missing.yml"
@@ -291,6 +330,24 @@ YAML
 expect_accepted "valid YAML configuration" \
   "  Mean event frequency: 8.3e-05 events/ns" \
   --config "$CFG" $IN
+
+# Command-line values override YAML, also when they equal the built-in default
+cat > "$CFG" <<YAML
+sources:
+  - name: bg1
+    input_files: [$WORKDIR/does_not_exist.edm4hep.root]
+    mean_event_frequency: 0.5
+    repeat_on_eof: true
+YAML
+expect_accepted "default frequency overrides YAML" \
+  "  Mean event frequency: 1 events/ns" \
+  --config "$CFG" --source:bg1:frequency 1.0
+expect_accepted "false overrides true in YAML" \
+  "  Repeat on EOF: false" \
+  --config "$CFG" --source:bg1:repeat_on_eof false
+expect_accepted "YAML value without command-line override" \
+  "  Repeat on EOF: true" \
+  --config "$CFG" --source:bg1:frequency 1.0
 
 echo
 echo "$npass passed, $nfail failed"
