@@ -175,6 +175,27 @@ sources:
     already_merged: false
 ```
 
+The sources can also be given as a dictionary, with the source name as the key instead of a `name` field. For example:
+
+```yaml
+sources:
+  signal:
+    input_files:
+      - input1.root
+      - input2.root
+    mean_event_frequency: 0.1
+    use_bunch_crossing: true
+  background:
+    input_files:
+      - background.root
+    static_number_of_events: true
+    static_events_per_timeframe: 2
+    use_bunch_crossing: true
+    generator_status_offset: 1000
+```
+
+In both forms source names must be unique, since `--source:NAME:...` options refer to sources by name. A configuration file with duplicate names is rejected.
+
 ### YAML Configuration Parameters
 
 #### Global Parameters
@@ -187,7 +208,7 @@ sources:
 
 #### Source-Specific Parameters
 - `input_files`: List of input ROOT files for this source
-- `name`: Human-readable name for the source (e.g., "signal", "background")
+- `name`: Unique name for the source (e.g., "signal", "background"; default: "signal"). Not needed when `sources` is a dictionary; if given, it must equal the key
 - `already_merged`: Set to `true` if input files are already timeframe files
 - `static_number_of_events`: Use fixed number of events per timeframe
 - `static_events_per_timeframe`: Number of events per timeframe (if static mode)

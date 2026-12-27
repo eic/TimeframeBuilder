@@ -4,7 +4,10 @@
 #include <getopt.h>
 #include <glob.h>
 #include <iostream>
+#include <set>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <yaml-cpp/yaml.h>
 
 void CommandLineParser::printUsage(const char *program_name) {
@@ -259,8 +262,44 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
 
   if (yaml["sources"]) {
     config.sources.clear();
-    for (const auto &source_yaml : yaml["sources"]) {
+    // Either a list of sources with a 'name' field, or a dictionary of sources
+    // with the name as key. Both preserve the order in the file.
+    const YAML::Node sources_yaml = yaml["sources"];
+    if (!sources_yaml.IsSequence() && !sources_yaml.IsMap() &&
+        !sources_yaml.IsNull()) {
+      throw std::runtime_error("'sources' in " + config_file +
+                               " must be a list or a dictionary of sources");
+    }
+    const bool keyed_by_name = sources_yaml.IsMap();
+    std::set<std::string> source_names;
+    for (const auto &entry : sources_yaml) {
+      const YAML::Node source_yaml = keyed_by_name ? entry.second : entry;
       SourceConfig source;
+      if (keyed_by_name)
+        source.name = entry.first.as<std::string>();
+      if (!source_yaml.IsMap() && !source_yaml.IsNull()) {
+        throw std::runtime_error(
+            (keyed_by_name
+                 ? "source '" + source.name + "'"
+                 : "source #" + std::to_string(config.sources.size() + 1)) +
+            " in " + config_file + " must be a dictionary of settings");
+      }
+      if (source_yaml["name"]) {
+        const std::string name = source_yaml["name"].as<std::string>();
+        if (keyed_by_name && name != source.name) {
+          throw std::runtime_error("source '" + source.name + "' in " +
+                                   config_file + " has a different 'name': '" +
+                                   name + "'");
+        }
+        source.name = name;
+      }
+      if (!source_names.insert(source.name).second) {
+        throw std::runtime_error("duplicate source name '" + source.name +
+                                 "' in " + config_file +
+                                 ": source names must be unique (a source "
+                                 "without 'name' is called '" +
+                                 SourceConfig{}.name + "')");
+      }
       if (source_yaml["input_files"]) {
         for (const auto &f : source_yaml["input_files"]) {
           std::vector<std::string> expanded_files =
@@ -270,8 +309,6 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
                                     expanded_files.end());
         }
       }
-      if (source_yaml["name"])
-        source.name = source_yaml["name"].as<std::string>();
       if (source_yaml["skip"])
         source.skip = source_yaml["skip"].as<long long>();
       if (source_yaml["already_merged"])

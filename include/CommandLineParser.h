@@ -71,8 +71,11 @@ private:
 
   /**
    * Load configuration from YAML file
+   * The sources can be a list (with 'name' fields) or a dictionary (with the
+   * names as keys). Source names must be unique.
    * @param config_file Path to YAML configuration file
    * @param config MergerConfig to populate
+   * @throws std::runtime_error if the sources are malformed or share a name
    */
   static void loadYAMLConfig(const std::string &config_file,
                              MergerConfig &config);
