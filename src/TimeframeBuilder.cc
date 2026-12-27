@@ -3,7 +3,6 @@
 
 #include <chrono>
 #include <iostream>
-#include <map>
 #include <stdexcept>
 
 TimeframeBuilder::TimeframeBuilder(const MergerConfig &config)
@@ -44,14 +43,6 @@ void TimeframeBuilder::run() {
   // The data handler creates appropriate data sources for its format
   data_sources_ = data_handler_->initializeDataSources(m_config.output_file,
                                                        m_config.sources);
-
-  // Sources are identified by name in the random streams. If a name is used
-  // more than once, tell the sources apart by their occurrence.
-  std::map<std::string, std::uint32_t> name_occurrences;
-  for (auto &data_source : data_sources_) {
-    data_source->setStreamOccurrence(
-        name_occurrences[data_source->getName()]++);
-  }
 
   data_handler_->initializeOutput(m_config, data_sources_);
 

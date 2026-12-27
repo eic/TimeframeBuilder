@@ -8,10 +8,10 @@
  * Independent random streams.
  *
  * Every random draw belongs to exactly one stream, identified by
- * (seed, timeframe number, domain, name, occurrence). An engine is reseeded
- * from that identity at the start of every timeframe, so what is drawn for one
- * source in one timeframe does not depend on the other sources, on their
- * order, or on the timeframes built before it.
+ * (seed, timeframe number, domain, name). An engine is reseeded from that
+ * identity at the start of every timeframe, so what is drawn for one source in
+ * one timeframe does not depend on the other sources, on their order, or on the
+ * timeframes built before it.
  */
 namespace random_streams {
 
@@ -33,7 +33,7 @@ constexpr std::uint64_t fnv1a64(std::string_view text) {
 
 inline void seed(std::mt19937 &engine, std::uint64_t seed,
                  std::uint64_t timeframe_number, Domain domain,
-                 std::string_view name = {}, std::uint32_t occurrence = 0) {
+                 std::string_view name = {}) {
   const std::uint64_t name_hash = fnv1a64(name);
   std::seed_seq seq{
       static_cast<std::uint32_t>(seed),
@@ -43,7 +43,6 @@ inline void seed(std::mt19937 &engine, std::uint64_t seed,
       static_cast<std::uint32_t>(domain),
       static_cast<std::uint32_t>(name_hash),
       static_cast<std::uint32_t>(name_hash >> 32),
-      occurrence,
   };
   engine.seed(seq);
 }

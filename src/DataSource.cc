@@ -6,8 +6,7 @@
 void DataSource::seedRandomEngine(std::uint64_t seed,
                                   std::uint64_t timeframe_number) {
   random_streams::seed(rng_, seed, timeframe_number,
-                       random_streams::Domain::Source, getName(),
-                       stream_occurrence_);
+                       random_streams::Domain::Source, getName());
 }
 
 void DataSource::UpdateTimeOffset(

@@ -48,15 +48,12 @@ public:
   /**
    * Reseed this source's random engine for one timeframe.
    *
-   * The stream depends only on (seed, timeframe number, source name,
-   * occurrence of that name), never on which other sources are configured or
-   * on their order. See RandomStreams.h.
+   * The stream depends only on (seed, timeframe number, source name), never on
+   * which other sources are configured or on their order. Source names must
+   * therefore be unique. See RandomStreams.h.
    */
   void seedRandomEngine(std::uint64_t seed, std::uint64_t timeframe_number);
   std::mt19937 &getRandomEngine() { return rng_; }
-  void setStreamOccurrence(std::uint32_t occurrence) {
-    stream_occurrence_ = occurrence;
-  }
 
   // Configuration access
   const SourceConfig &getConfig() const { return *config_; }
@@ -85,8 +82,6 @@ protected:
 
   // Random engine owned by this source (see seedRandomEngine)
   std::mt19937 rng_;
-  // 0 for the first source with this name, 1 for the second, ...
-  std::uint32_t stream_occurrence_ = 0;
 
   // Structure to hold vertex position
   struct VertexPosition {
