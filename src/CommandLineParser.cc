@@ -342,24 +342,11 @@ void CommandLineParser::validateConfiguration(MergerConfig &config) {
   }
 
   const std::string bunch_error = "Invalid bunch structure configuration: ";
-  if (config.crossings_per_rev == 0) {
-    throw std::runtime_error(bunch_error +
-                             "crossings per revolution must be at least 1");
-  }
   if (config.abort_gap >= config.crossings_per_rev) {
     throw std::runtime_error(
         bunch_error + "abort gap (" + std::to_string(config.abort_gap) +
         ") must be smaller than the crossings per revolution (" +
         std::to_string(config.crossings_per_rev) + ")");
-  }
-  if (config.filled_crossings == 0) {
-    throw std::runtime_error(bunch_error +
-                             "filled crossings must be at least 1");
-  }
-  if (!(config.bunch_crossing_period > 0.0f)) {
-    throw std::runtime_error(bunch_error + "bunch crossing period (" +
-                             std::to_string(config.bunch_crossing_period) +
-                             " ns) must be positive");
   }
   if (!(config.timeframe_duration >= config.bunch_crossing_period)) {
     throw std::runtime_error(
