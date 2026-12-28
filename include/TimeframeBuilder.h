@@ -36,9 +36,9 @@ public:
 private:
   MergerConfig m_config;
 
-  // Random number generator members
-  std::random_device rd;
-  std::mt19937 gen;
+  // Engine for draws that belong to a timeframe as a whole; reseeded for
+  // every timeframe. Per-source draws use the sources' own engines.
+  std::mt19937 frame_gen;
 
   // Data sources (managed by data handler)
   std::vector<std::unique_ptr<DataSource>> data_sources_;

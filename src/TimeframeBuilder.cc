@@ -1,12 +1,26 @@
 #include "TimeframeBuilder.h"
+#include "RandomStreams.h"
 
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
 
 TimeframeBuilder::TimeframeBuilder(const MergerConfig &config)
-    : m_config(config),
-      gen(config.random_seed == 0 ? rd() : config.random_seed) {}
+    : m_config(config) {
+  // A seed of 0 asks for a non-reproducible run: pick the seed once, and store
+  // it in the configuration so that it is printed and written to the output
+  // metadata, and the run can be repeated.
+  if (m_config.random_seed == 0) {
+    std::random_device rd;
+    do {
+      m_config.random_seed = rd();
+    } while (m_config.random_seed == 0);
+    std::cout << "Random seed 0 requested: using seed " << m_config.random_seed
+              << " from std::random_device (pass it as --random-seed to "
+                 "reproduce this output)"
+              << std::endl;
+  }
+}
 
 void TimeframeBuilder::setDataHandler(std::unique_ptr<DataHandler> handler) {
   data_handler_ = std::move(handler);
@@ -39,6 +53,13 @@ void TimeframeBuilder::run() {
   auto start_time = std::chrono::high_resolution_clock::now();
   size_t events_generated = 0;
   for (; events_generated < m_config.max_events; ++events_generated) {
+    // Reseed all random streams for this timeframe
+    random_streams::seed(frame_gen, m_config.random_seed, events_generated,
+                         random_streams::Domain::Frame);
+    for (auto &data_source : data_sources_) {
+      data_source->seedRandomEngine(m_config.random_seed, events_generated);
+    }
+
     // Update number of events needed per source
     if (!updateInputNEvents(data_sources_)) {
       std::cout << "Reached end of input data, stopping at " << events_generated
@@ -53,7 +74,7 @@ void TimeframeBuilder::run() {
     data_handler_->mergeEvents(
         data_sources_, events_generated, m_config.timeframe_duration,
         m_config.bunch_crossing_period, m_config.global_phase,
-        m_config.crossings_per_rev, m_config.bunch_pattern, gen);
+        m_config.crossings_per_rev, m_config.bunch_pattern, frame_gen);
 
     // Write the timeframe
     data_handler_->writeTimeframe();
@@ -100,7 +121,7 @@ bool TimeframeBuilder::updateInputNEvents(
       float mean_freq = config.mean_event_frequency;
       std::poisson_distribution<> poisson_dist(
           static_cast<double>(m_config.timeframe_duration) * mean_freq);
-      size_t n = poisson_dist(gen);
+      size_t n = poisson_dist(data_source->getRandomEngine());
       data_source->setEntriesNeeded(n);
     }
 

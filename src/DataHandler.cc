@@ -11,11 +11,11 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
                               float bunch_crossing_period, float global_phase,
                               size_t crossings_per_rev,
                               const std::vector<bool> &bunch_pattern,
-                              std::mt19937 &gen) {
+                              std::mt19937 &frame_rng) {
   current_timeframe_number_ = timeframe_number;
 
   std::uniform_int_distribution<size_t> uniform(0, crossings_per_rev - 1);
-  size_t crossing = uniform(gen);
+  size_t crossing = uniform(frame_rng);
   const size_t crossings_in_timeframe = static_cast<size_t>(
       std::floor(timeframe_duration / bunch_crossing_period));
   std::vector<float> populated_crossing_times;
@@ -39,9 +39,9 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
     size_t entries_needed = source->getEntriesNeeded();
     if (!config.already_merged && !config.static_number_of_events &&
         (config.attach_to_beam || config.use_bunch_crossing)) {
-      entries_needed =
-          std::poisson_distribution<>(timeframe_duration * live_fraction *
-                                      config.mean_event_frequency)(gen);
+      std::poisson_distribution<> poisson(timeframe_duration * live_fraction *
+                                          config.mean_event_frequency);
+      entries_needed = poisson(source->getRandomEngine());
     }
     int events_consumed = 0;
 
@@ -50,7 +50,7 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
       // Load and prepare the event
       source->loadEvent(source->getCurrentEntryIndex());
       source->UpdateTimeOffset(timeframe_duration, bunch_crossing_period,
-                               global_phase, populated_crossing_times, gen);
+                               global_phase, populated_crossing_times);
 
       // Call format-specific processing
       processEvent(*source);
