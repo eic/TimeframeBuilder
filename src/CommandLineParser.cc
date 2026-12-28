@@ -1,14 +1,37 @@
 #include "CommandLineParser.h"
+#include "ConfigValues.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <getopt.h>
-#include <glob.h>
 #include <iostream>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <yaml-cpp/yaml.h>
+
+using config_values::parseBool;
+using config_values::parseNumber;
+using config_values::Range;
+using config_values::readYAML;
+
+namespace {
+
+// Properties accepted as --source:NAME:PROPERTY
+const char *const kSourceProperties =
+    "input_files, skip, frequency, static_events, events_per_frame, "
+    "bunch_crossing, beam_attachment, beam_angle, beam_speed, beam_spread, "
+    "status_offset, keep_weight, already_merged, tree_name, repeat_on_eof";
+
+// Whether a command-line argument is an option rather than a value. Negative
+// numbers ("-3.14", "-.5") are values.
+bool looksLikeOption(const char *arg) {
+  return arg[0] == '-' &&
+         !(std::isdigit(static_cast<unsigned char>(arg[1])) || arg[1] == '.');
+}
+
+} // namespace
 
 void CommandLineParser::printUsage(const char *program_name) {
   std::cout
@@ -21,7 +44,7 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "  -n, --nevents N             Maximum number of timeframes to "
          "generate (default: 100)\n"
       << "  -d, --duration TIME         Timeframe duration in ns (default: "
-         "20.0)\n"
+         "2000.0)\n"
       << "  -p, --bunch-period PERIOD   Bunch crossing period in ns (default: "
          "10.152)\n"
       << "  -g, --global-phase PHASE    Global phase adjustment in fraction of "
@@ -92,58 +115,6 @@ void CommandLineParser::printUsage(const char *program_name) {
          "true --source:bg:events_per_frame 2\n";
 }
 
-bool CommandLineParser::parseBool(const std::string &value) {
-  std::string lower_value = value;
-  std::transform(lower_value.begin(), lower_value.end(), lower_value.begin(),
-                 ::tolower);
-  return (lower_value == "true" || lower_value == "1" || lower_value == "yes" ||
-          lower_value == "on");
-}
-
-std::vector<std::string>
-CommandLineParser::splitCommaSeparated(const std::string &value) {
-  std::vector<std::string> result;
-  std::stringstream ss(value);
-  std::string item;
-  while (std::getline(ss, item, ',')) {
-    if (!item.empty()) {
-      result.push_back(item);
-    }
-  }
-  return result;
-}
-
-std::vector<std::string> CommandLineParser::expandGlobPatterns(
-    const std::vector<std::string> &patterns) {
-  std::vector<std::string> expanded_files;
-  for (const auto &pattern : patterns) {
-    glob_t glob_result{};
-    int ret = glob(pattern.c_str(), GLOB_TILDE, nullptr, &glob_result);
-
-    if (ret == 0) {
-      // matched files
-      for (size_t i = 0; i < glob_result.gl_pathc; ++i) {
-        expanded_files.emplace_back(glob_result.gl_pathv[i]);
-      }
-    } else if (ret == GLOB_NOMATCH) {
-      bool has_wildcard = pattern.find_first_of("*?[") != std::string::npos;
-
-      if (has_wildcard) {
-        std::cerr << "Warning: No files matched wildcard pattern: " << pattern
-                  << std::endl;
-      } else {
-        // treat as literal filename (local or XRootD)
-        expanded_files.emplace_back(pattern);
-      }
-    } else {
-      std::cerr << "Error: glob() failed for pattern: " << pattern << std::endl;
-    }
-
-    globfree(&glob_result);
-  }
-  return expanded_files;
-}
-
 SourceConfig *
 CommandLineParser::findOrCreateSource(std::vector<SourceConfig> &sources,
                                       const std::string &name) {
@@ -159,101 +130,116 @@ CommandLineParser::findOrCreateSource(std::vector<SourceConfig> &sources,
   return &sources.back();
 }
 
-bool CommandLineParser::handleSourceOption(std::vector<SourceConfig> &sources,
-                                           const std::string &option,
-                                           const std::string &value) {
-  // Expected format: source:name:property
-  size_t first_colon = option.find(':');
-  if (first_colon == std::string::npos || first_colon == 0) {
-    return false;
-  }
+void CommandLineParser::applySourceOption(std::vector<SourceConfig> &sources,
+                                          const SourceOption &source_option) {
+  const std::string &option = source_option.option;
 
-  std::string prefix = option.substr(0, first_colon);
-  if (prefix != "source") {
-    return false;
+  // Expected format: --source:name or --source:name:property
+  const std::string rest = option.substr(std::string("--source:").size());
+  const size_t second_colon = rest.find(':');
+  const std::string source_name = rest.substr(0, second_colon);
+  if (source_name.empty()) {
+    throw std::runtime_error("missing source name in option '" + option +
+                             "': expected --source:NAME:PROPERTY VALUE");
   }
-
-  std::string rest = option.substr(first_colon + 1);
-  size_t second_colon = rest.find(':');
 
   // Handle --source:name (create source)
   if (second_colon == std::string::npos) {
-    std::string source_name = rest;
     findOrCreateSource(sources, source_name);
-    return true;
+    return;
   }
 
   // Handle --source:name:property
-  std::string source_name = rest.substr(0, second_colon);
-  std::string property = rest.substr(second_colon + 1);
+  const std::string property = rest.substr(second_colon + 1);
+  static const std::string known = std::string(", ") + kSourceProperties + ",";
+  if (property.empty() ||
+      known.find(", " + property + ",") == std::string::npos) {
+    throw std::runtime_error("unknown source property '" + property +
+                             "' in option '" + option +
+                             "': valid properties are " + kSourceProperties);
+  }
+
+  if (!source_option.value) {
+    std::string message = "missing value for " + option;
+    if (!source_option.next_arg.empty()) {
+      message += " (it is followed by '" + source_option.next_arg + "')";
+    }
+    throw std::runtime_error(message);
+  }
+  const std::string &value = *source_option.value;
 
   SourceConfig *source = findOrCreateSource(sources, source_name);
 
   if (property == "input_files") {
-    std::vector<std::string> files = splitCommaSeparated(value);
-    source->input_files = expandGlobPatterns(files);
+    source->input_files = config_values::expandGlobPatterns(
+        config_values::splitCommaSeparated(value));
   } else if (property == "skip") {
-    source->skip = std::stoll(value);
+    source->skip = parseNumber<long long>(option, value, Range::NonNegative);
   } else if (property == "frequency") {
-    source->mean_event_frequency = std::stof(value);
+    source->mean_event_frequency =
+        parseNumber<float>(option, value, Range::NonNegative);
   } else if (property == "static_events") {
-    source->static_number_of_events = parseBool(value);
+    source->static_number_of_events = parseBool(option, value);
   } else if (property == "events_per_frame") {
-    source->static_events_per_timeframe = std::stoul(value);
+    source->static_events_per_timeframe = parseNumber<size_t>(option, value);
   } else if (property == "bunch_crossing") {
-    source->use_bunch_crossing = parseBool(value);
+    source->use_bunch_crossing = parseBool(option, value);
   } else if (property == "beam_attachment") {
-    source->attach_to_beam = parseBool(value);
+    source->attach_to_beam = parseBool(option, value);
   } else if (property == "beam_speed") {
-    source->beam_speed = std::stof(value);
+    source->beam_speed = parseNumber<float>(option, value);
   } else if (property == "beam_spread") {
-    source->beam_spread = std::stof(value);
+    source->beam_spread = parseNumber<float>(option, value, Range::NonNegative);
   } else if (property == "status_offset") {
-    source->generator_status_offset = std::stoi(value);
+    source->generator_status_offset = parseNumber<int32_t>(option, value);
   } else if (property == "keep_weight") {
-    source->keep_weight = parseBool(value);
+    source->keep_weight = parseBool(option, value);
   } else if (property == "already_merged") {
-    source->already_merged = parseBool(value);
+    source->already_merged = parseBool(option, value);
   } else if (property == "tree_name") {
     source->tree_name = value;
   } else if (property == "beam_angle") {
-    source->beam_angle = std::stof(value);
+    source->beam_angle = parseNumber<float>(option, value);
   } else if (property == "repeat_on_eof") {
-    source->repeat_on_eof = parseBool(value);
-  } else {
-    std::cerr << "Warning: Unknown source property: " << property << std::endl;
-    return false;
+    source->repeat_on_eof = parseBool(option, value);
   }
-
-  return true;
 }
 
 void CommandLineParser::loadYAMLConfig(const std::string &config_file,
                                        MergerConfig &config) {
-  YAML::Node yaml = YAML::LoadFile(config_file);
-  if (yaml["output_file"])
-    config.output_file = yaml["output_file"].as<std::string>();
-  if (yaml["max_events"])
-    config.max_events = yaml["max_events"].as<size_t>();
-  if (yaml["timeframe_duration"])
-    config.timeframe_duration = yaml["timeframe_duration"].as<float>();
-  if (yaml["bunch_crossing_period"])
-    config.bunch_crossing_period = yaml["bunch_crossing_period"].as<float>();
-  if (yaml["global_phase"])
-    config.global_phase = yaml["global_phase"].as<float>();
-  if (yaml["crossings_per_rev"])
-    config.crossings_per_rev = yaml["crossings_per_rev"].as<size_t>();
-  if (yaml["abort_gap"])
-    config.abort_gap = yaml["abort_gap"].as<size_t>();
-  if (yaml["filled_crossings"])
-    config.filled_crossings = yaml["filled_crossings"].as<size_t>();
-  if (yaml["random_seed"])
-    config.random_seed = yaml["random_seed"].as<unsigned int>();
-  if (yaml["introduce_offsets"])
-    config.introduce_offsets = yaml["introduce_offsets"].as<bool>();
+  YAML::Node yaml;
+  try {
+    yaml = YAML::LoadFile(config_file);
+  } catch (const YAML::BadFile &) {
+    throw std::runtime_error("cannot read config file '" + config_file + "'");
+  } catch (const YAML::Exception &e) {
+    throw std::runtime_error("cannot parse config file '" + config_file +
+                             "': " + e.what());
+  }
+
+  if (!yaml.IsMap() && !yaml.IsNull()) {
+    throw std::runtime_error("config file '" + config_file +
+                             "' must contain a map of settings");
+  }
+
+  const std::string context = "in " + config_file;
+  readYAML(yaml, "output_file", context, config.output_file);
+  readYAML(yaml, "max_events", context, config.max_events);
+  readYAML(yaml, "timeframe_duration", context, config.timeframe_duration,
+           Range::Positive);
+  readYAML(yaml, "bunch_crossing_period", context, config.bunch_crossing_period,
+           Range::Positive);
+  readYAML(yaml, "global_phase", context, config.global_phase);
+  readYAML(yaml, "crossings_per_rev", context, config.crossings_per_rev,
+           Range::Positive);
+  readYAML(yaml, "abort_gap", context, config.abort_gap);
+  readYAML(yaml, "filled_crossings", context, config.filled_crossings,
+           Range::Positive);
+  readYAML(yaml, "random_seed", context, config.random_seed);
+  readYAML(yaml, "introduce_offsets", context, config.introduce_offsets);
 
   if (yaml["writer"]) {
-    config.writer = yaml["writer"].as<std::string>();
+    readYAML(yaml, "writer", context, config.writer);
     if (config.writer != "root") {
       throw std::runtime_error("Invalid writer value in YAML config: '" +
                                config.writer + "'. Must be 'root'.");
@@ -277,21 +263,24 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
       SourceConfig source;
       if (keyed_by_name)
         source.name = entry.first.as<std::string>();
+      // How error messages refer to this source
+      std::string label =
+          (keyed_by_name
+               ? "source '" + source.name + "'"
+               : "source #" + std::to_string(config.sources.size() + 1)) +
+          " in " + config_file;
       if (!source_yaml.IsMap() && !source_yaml.IsNull()) {
-        throw std::runtime_error(
-            (keyed_by_name
-                 ? "source '" + source.name + "'"
-                 : "source #" + std::to_string(config.sources.size() + 1)) +
-            " in " + config_file + " must be a dictionary of settings");
+        throw std::runtime_error(label + " must be a dictionary of settings");
       }
       if (source_yaml["name"]) {
-        const std::string name = source_yaml["name"].as<std::string>();
+        std::string name;
+        readYAML(source_yaml, "name", "of " + label, name);
         if (keyed_by_name && name != source.name) {
-          throw std::runtime_error("source '" + source.name + "' in " +
-                                   config_file + " has a different 'name': '" +
-                                   name + "'");
+          throw std::runtime_error(label + " has a different 'name': '" + name +
+                                   "'");
         }
         source.name = name;
+        label = "source '" + name + "' in " + config_file;
       }
       if (!source_names.insert(source.name).second) {
         throw std::runtime_error("duplicate source name '" + source.name +
@@ -300,115 +289,34 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
                                  "without 'name' is called '" +
                                  SourceConfig{}.name + "')");
       }
-      if (source_yaml["input_files"]) {
-        for (const auto &f : source_yaml["input_files"]) {
-          std::vector<std::string> expanded_files =
-              expandGlobPatterns({f.as<std::string>()});
-          source.input_files.insert(source.input_files.end(),
-                                    expanded_files.begin(),
-                                    expanded_files.end());
-        }
-      }
-      if (source_yaml["skip"])
-        source.skip = source_yaml["skip"].as<long long>();
-      if (source_yaml["already_merged"])
-        source.already_merged = source_yaml["already_merged"].as<bool>();
-      if (source_yaml["static_number_of_events"])
-        source.static_number_of_events =
-            source_yaml["static_number_of_events"].as<bool>();
-      if (source_yaml["static_events_per_timeframe"])
-        source.static_events_per_timeframe =
-            source_yaml["static_events_per_timeframe"].as<size_t>();
-      if (source_yaml["mean_event_frequency"])
-        source.mean_event_frequency =
-            source_yaml["mean_event_frequency"].as<float>();
-      if (source_yaml["use_bunch_crossing"])
-        source.use_bunch_crossing =
-            source_yaml["use_bunch_crossing"].as<bool>();
-      if (source_yaml["attach_to_beam"])
-        source.attach_to_beam = source_yaml["attach_to_beam"].as<bool>();
-      if (source_yaml["beam_angle"])
-        source.beam_angle = source_yaml["beam_angle"].as<float>();
-      if (source_yaml["beam_speed"])
-        source.beam_speed = source_yaml["beam_speed"].as<float>();
-      if (source_yaml["beam_spread"])
-        source.beam_spread = source_yaml["beam_spread"].as<float>();
-      if (source_yaml["generator_status_offset"])
-        source.generator_status_offset =
-            source_yaml["generator_status_offset"].as<int32_t>();
-      if (source_yaml["keep_weight"])
-        source.keep_weight = source_yaml["keep_weight"].as<bool>();
-      if (source_yaml["repeat_on_eof"])
-        source.repeat_on_eof = source_yaml["repeat_on_eof"].as<bool>();
+      const std::string source_context = "of " + label;
+      config_values::readYAMLFiles(source_yaml, "input_files", source_context,
+                                   source.input_files);
+      readYAML(source_yaml, "skip", source_context, source.skip,
+               Range::NonNegative);
+      readYAML(source_yaml, "already_merged", source_context,
+               source.already_merged);
+      readYAML(source_yaml, "static_number_of_events", source_context,
+               source.static_number_of_events);
+      readYAML(source_yaml, "static_events_per_timeframe", source_context,
+               source.static_events_per_timeframe);
+      readYAML(source_yaml, "mean_event_frequency", source_context,
+               source.mean_event_frequency, Range::NonNegative);
+      readYAML(source_yaml, "use_bunch_crossing", source_context,
+               source.use_bunch_crossing);
+      readYAML(source_yaml, "attach_to_beam", source_context,
+               source.attach_to_beam);
+      readYAML(source_yaml, "beam_angle", source_context, source.beam_angle);
+      readYAML(source_yaml, "beam_speed", source_context, source.beam_speed);
+      readYAML(source_yaml, "beam_spread", source_context, source.beam_spread,
+               Range::NonNegative);
+      readYAML(source_yaml, "generator_status_offset", source_context,
+               source.generator_status_offset);
+      readYAML(source_yaml, "keep_weight", source_context, source.keep_weight);
+      readYAML(source_yaml, "tree_name", source_context, source.tree_name);
+      readYAML(source_yaml, "repeat_on_eof", source_context,
+               source.repeat_on_eof);
       config.sources.push_back(source);
-    }
-  }
-}
-
-void CommandLineParser::mergeCliSources(
-    MergerConfig &config, const std::vector<SourceConfig> &cli_sources) {
-  // CLI sources can override YAML sources with the same name
-  for (const auto &cli_source : cli_sources) {
-    bool found = false;
-    for (auto &existing_source : config.sources) {
-      if (existing_source.name == cli_source.name) {
-        // Override YAML source with CLI values (only non-default values)
-        if (!cli_source.input_files.empty()) {
-          existing_source.input_files = cli_source.input_files;
-        }
-        if (cli_source.mean_event_frequency != 1.0f) {
-          existing_source.mean_event_frequency =
-              cli_source.mean_event_frequency;
-        }
-        if (cli_source.static_number_of_events) {
-          existing_source.static_number_of_events =
-              cli_source.static_number_of_events;
-        }
-        if (cli_source.static_events_per_timeframe != 1) {
-          existing_source.static_events_per_timeframe =
-              cli_source.static_events_per_timeframe;
-        }
-        if (cli_source.use_bunch_crossing) {
-          existing_source.use_bunch_crossing = cli_source.use_bunch_crossing;
-        }
-        if (cli_source.attach_to_beam) {
-          existing_source.attach_to_beam = cli_source.attach_to_beam;
-        }
-        if (cli_source.beam_speed != 299.792458f) {
-          existing_source.beam_speed = cli_source.beam_speed;
-        }
-        if (cli_source.beam_spread != 0.0f) {
-          existing_source.beam_spread = cli_source.beam_spread;
-        }
-        if (cli_source.generator_status_offset != 0) {
-          existing_source.generator_status_offset =
-              cli_source.generator_status_offset;
-        }
-        if (cli_source.keep_weight) {
-          existing_source.keep_weight = cli_source.keep_weight;
-        }
-        if (cli_source.skip != 0) {
-          existing_source.skip = cli_source.skip;
-        }
-        if (cli_source.already_merged) {
-          existing_source.already_merged = cli_source.already_merged;
-        }
-        if (cli_source.tree_name != "events") {
-          existing_source.tree_name = cli_source.tree_name;
-        }
-        if (cli_source.beam_angle != 0.0f) {
-          existing_source.beam_angle = cli_source.beam_angle;
-        }
-        if (cli_source.repeat_on_eof) {
-          existing_source.repeat_on_eof = cli_source.repeat_on_eof;
-        }
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      // Add new CLI source
-      config.sources.push_back(cli_source);
     }
   }
 }
@@ -430,15 +338,22 @@ void CommandLineParser::validateConfiguration(MergerConfig &config) {
 
   // After cleanup, ensure we have at least one valid source
   if (config.sources.empty()) {
-    throw std::runtime_error(
-        "Error: No valid sources with input files specified");
+    throw std::runtime_error("No valid sources with input files specified");
   }
 
-  if (config.crossings_per_rev == 0 ||
-      config.abort_gap >= config.crossings_per_rev ||
-      config.filled_crossings == 0 || config.bunch_crossing_period <= 0.0f ||
-      config.timeframe_duration < config.bunch_crossing_period) {
-    throw std::runtime_error("Error: Invalid bunch structure configuration");
+  const std::string bunch_error = "Invalid bunch structure configuration: ";
+  if (config.abort_gap >= config.crossings_per_rev) {
+    throw std::runtime_error(
+        bunch_error + "abort gap (" + std::to_string(config.abort_gap) +
+        ") must be smaller than the crossings per revolution (" +
+        std::to_string(config.crossings_per_rev) + ")");
+  }
+  if (!(config.timeframe_duration >= config.bunch_crossing_period)) {
+    throw std::runtime_error(
+        bunch_error + "timeframe duration (" +
+        std::to_string(config.timeframe_duration) +
+        " ns) must be at least the bunch crossing period (" +
+        std::to_string(config.bunch_crossing_period) + " ns)");
   }
 
   const size_t filled_region = config.crossings_per_rev - config.abort_gap;
@@ -453,7 +368,9 @@ void CommandLineParser::validateConfiguration(MergerConfig &config) {
 
   if (std::none_of(config.bunch_pattern.begin(), config.bunch_pattern.end(),
                    [](bool filled) { return filled; })) {
-    throw std::runtime_error("Error: bunch pattern has no valid crossings");
+    throw std::runtime_error(
+        "Invalid bunch structure configuration: bunch pattern has no "
+        "valid crossings");
   }
 }
 
@@ -513,9 +430,10 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
   MergerConfig config;
   SourceConfig default_source; // Default source config
   std::string config_file = "";
-  std::vector<SourceConfig> cli_sources; // Sources defined via CLI
+  std::vector<SourceOption> source_options; // --source:... options
 
-  // First pass: extract source-specific options and process them separately
+  // First pass: set source-specific options aside, to apply them on top of the
+  // YAML configuration
   std::vector<char *> remaining_args;
   remaining_args.push_back(argv[0]); // program name
 
@@ -523,19 +441,15 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
     std::string arg = argv[i];
 
     if (arg.find("--source:") == 0) {
-      // Handle source-specific option
-      std::string option_name = arg.substr(2); // Remove "--"
-      std::string value = "";
-
-      if (i + 1 < argc && argv[i + 1][0] != '-') {
-        value = argv[i + 1];
-        i++; // Skip the value argument
+      SourceOption source_option{arg, std::nullopt, ""};
+      if (i + 1 < argc) {
+        if (looksLikeOption(argv[i + 1])) {
+          source_option.next_arg = argv[i + 1];
+        } else {
+          source_option.value = argv[++i];
+        }
       }
-
-      if (!handleSourceOption(cli_sources, option_name, value)) {
-        std::cerr << "Error: Invalid source option: " << arg << std::endl;
-        throw std::runtime_error("Invalid source option");
-      }
+      source_options.push_back(source_option);
     } else {
       // Regular argument - keep for standard processing
       remaining_args.push_back(argv[i]);
@@ -571,75 +485,34 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       {"version", no_argument, 0, 'v'},
       {0, 0, 0, 0}};
 
+  // Name of an option as shown in error messages, e.g. "-d/--duration"
+  auto optionName = [](int code) {
+    std::string name;
+    if (code > 0 && code < 256) {
+      name = std::string("-") + static_cast<char>(code);
+    }
+    for (const struct option *o = long_options; o->name != nullptr; ++o) {
+      if (o->val == code) {
+        name += (name.empty() ? "--" : "/--") + std::string(o->name);
+      }
+    }
+    return name;
+  };
+
   int opt;
   int option_index = 0;
+  opterr = 0; // errors are reported below, naming the option
 
-  while ((opt = getopt_long(new_argc, new_argv, "o:n:d:f:p:g:r:a:l:bse:hv",
+  // Set the other options aside too, since the YAML configuration that they
+  // override has to be loaded first
+  std::vector<std::pair<int, std::string>> general_options;
+
+  // The leading ':' makes getopt return ':' for a missing option argument
+  while ((opt = getopt_long(new_argc, new_argv, ":o:n:d:f:p:g:r:a:l:bse:hv",
                             long_options, &option_index)) != -1) {
     switch (opt) {
     case 1004:
       config_file = optarg;
-      break;
-    case 'o':
-      config.output_file = optarg;
-      break;
-    case 'n':
-      config.max_events = std::stoul(optarg);
-      break;
-    case 'd':
-      config.timeframe_duration = std::stof(optarg);
-      break;
-    case 'f':
-      default_source.mean_event_frequency = std::stof(optarg);
-      break;
-    case 'p':
-      config.bunch_crossing_period = std::stof(optarg);
-      break;
-    case 'g':
-      config.global_phase = std::stof(optarg);
-      break;
-    case 'r':
-      config.crossings_per_rev = std::stoul(optarg);
-      break;
-    case 'a':
-      config.abort_gap = std::stoul(optarg);
-      break;
-    case 'l':
-      config.filled_crossings = std::stoul(optarg);
-      break;
-    case 'b':
-      default_source.use_bunch_crossing = true;
-      break;
-    case 's':
-      default_source.static_number_of_events = true;
-      break;
-    case 'e':
-      default_source.static_events_per_timeframe = std::stoul(optarg);
-      break;
-    case 1000:
-      default_source.attach_to_beam = true;
-      break;
-    case 1001:
-      default_source.beam_speed = std::stof(optarg);
-      break;
-    case 1002:
-      default_source.beam_spread = std::stof(optarg);
-      break;
-    case 1003:
-      default_source.generator_status_offset = std::stoi(optarg);
-      break;
-    case 1006:
-      default_source.keep_weight = parseBool(optarg);
-      break;
-    case 1005:
-      config.random_seed = std::stoul(optarg);
-      break;
-    case 1008:
-      config.writer = optarg;
-      if (config.writer != "root") {
-        throw std::runtime_error("Invalid --writer value: '" + config.writer +
-                                 "'. Must be 'root'.");
-      }
       break;
     case 'h':
       printUsage(new_argv[0]);
@@ -648,9 +521,22 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       std::cout << "TimeframeBuilder version: " << TIMEFRAME_BUILDER_VERSION_STR
                 << std::endl;
       std::exit(0);
+    case ':':
+      throw std::runtime_error("missing value for " + optionName(optopt) +
+                               " (use --help for usage)");
+    case '?': {
+      // Unknown short options are reported in optopt; for unknown or
+      // ambiguous long options the offending argument is the previous one
+      std::string bad = new_argv[optind - 1];
+      if (bad.rfind("--", 0) != 0 && optopt > 0 && optopt < 256) {
+        bad = std::string("-") + static_cast<char>(optopt);
+      }
+      throw std::runtime_error("unknown or ambiguous option, or unexpected "
+                               "value for an option without one: '" +
+                               bad + "' (use --help for usage)");
+    }
     default:
-      printUsage(new_argv[0]);
-      throw std::runtime_error("Invalid command-line arguments");
+      general_options.emplace_back(opt, optarg != nullptr ? optarg : "");
     }
   }
 
@@ -659,8 +545,86 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
     loadYAMLConfig(config_file, config);
   }
 
-  // Merge CLI sources with existing config sources
-  mergeCliSources(config, cli_sources);
+  // General options override the values from YAML
+  for (const auto &[code, value] : general_options) {
+    const std::string name = optionName(code);
+    switch (code) {
+    case 'o':
+      config.output_file = value;
+      break;
+    case 'n':
+      config.max_events = parseNumber<size_t>(name, value);
+      break;
+    case 'd':
+      config.timeframe_duration =
+          parseNumber<float>(name, value, Range::Positive);
+      break;
+    case 'f':
+      default_source.mean_event_frequency =
+          parseNumber<float>(name, value, Range::NonNegative);
+      break;
+    case 'p':
+      config.bunch_crossing_period =
+          parseNumber<float>(name, value, Range::Positive);
+      break;
+    case 'g':
+      config.global_phase = parseNumber<float>(name, value);
+      break;
+    case 'r':
+      config.crossings_per_rev =
+          parseNumber<size_t>(name, value, Range::Positive);
+      break;
+    case 'a':
+      config.abort_gap = parseNumber<size_t>(name, value);
+      break;
+    case 'l':
+      config.filled_crossings =
+          parseNumber<size_t>(name, value, Range::Positive);
+      break;
+    case 'b':
+      default_source.use_bunch_crossing = true;
+      break;
+    case 's':
+      default_source.static_number_of_events = true;
+      break;
+    case 'e':
+      default_source.static_events_per_timeframe =
+          parseNumber<size_t>(name, value);
+      break;
+    case 1000:
+      default_source.attach_to_beam = true;
+      break;
+    case 1001:
+      default_source.beam_speed = parseNumber<float>(name, value);
+      break;
+    case 1002:
+      default_source.beam_spread =
+          parseNumber<float>(name, value, Range::NonNegative);
+      break;
+    case 1003:
+      default_source.generator_status_offset =
+          parseNumber<int32_t>(name, value);
+      break;
+    case 1006:
+      default_source.keep_weight = parseBool(name, value);
+      break;
+    case 1005:
+      config.random_seed = parseNumber<unsigned int>(name, value);
+      break;
+    case 1008:
+      config.writer = value;
+      if (config.writer != "root") {
+        throw std::runtime_error("Invalid --writer value: '" + config.writer +
+                                 "'. Must be 'root'.");
+      }
+      break;
+    }
+  }
+
+  // Source options add to or override the sources from YAML
+  for (const auto &source_option : source_options) {
+    applySourceOption(config.sources, source_option);
+  }
 
   // Positional input files form a default source of their own, so its name must
   // not be in use already
@@ -682,8 +646,7 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
 
   // If we have command-line files or no sources from any method, add default
   // source
-  if (!default_source.input_files.empty() ||
-      (config.sources.empty() && cli_sources.empty())) {
+  if (!default_source.input_files.empty() || config.sources.empty()) {
     config.sources.push_back(default_source);
   }
 

@@ -42,6 +42,7 @@ add_executable(
   src/EDM4hepDataHandler.cc
   src/TimeframeBuilder.cc
   src/CommandLineParser.cc
+  src/ConfigValues.cc
   src/timeframe_builder_main.cc)
 
 # Conditionally add HepMC3 sources if HepMC3 is found
