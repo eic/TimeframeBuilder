@@ -38,6 +38,12 @@ jobs:
         run: |
           # Build the project
           ./make.sh
+    - name: Check source names in configuration files
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          .github/scripts/test_source_names.sh ./install/bin/timeframe_builder
     - name: Upload build artifacts
       uses: actions/upload-artifact@v6
       with:
