@@ -99,3 +99,9 @@ add_definitions(
 
 # Install the executables
 install(TARGETS timeframe_builder DESTINATION bin)
+
+# Tests (disable with -DBUILD_TESTING=OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
