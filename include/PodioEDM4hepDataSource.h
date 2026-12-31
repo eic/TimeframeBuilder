@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EDM4hepDataSource.h"
+#include <map>
 #include <optional>
 #include <podio/Frame.h>
 #include <podio/ROOTReader.h>
@@ -68,8 +69,10 @@ public:
   std::vector<edm4hep::EventHeaderData> &
   processEventHeaders(const std::string &collection_name) override;
 
-  /// Expose available collection names so the handler can discover them
-  std::vector<std::string> getAvailableCollections() const;
+  /// Map from collection name to value type (e.g. "edm4hep::SimTrackerHit") for
+  /// the first frame, so the handler can discover collections by type. Subset
+  /// collections are left out, since they hold references rather than data.
+  std::map<std::string, std::string> getCollectionTypes() const;
 
 protected:
   podio::ROOTReader reader_;

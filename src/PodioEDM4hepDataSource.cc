@@ -536,16 +536,23 @@ PodioEDM4hepDataSource::processEventHeaders(
 // ---------------------------------------------------------------------------
 // Collection discovery helper
 // ---------------------------------------------------------------------------
-std::vector<std::string>
-PodioEDM4hepDataSource::getAvailableCollections() const {
+std::map<std::string, std::string>
+PodioEDM4hepDataSource::getCollectionTypes() const {
+  std::map<std::string, std::string> types;
   if (!initialized_)
-    return {};
+    return types;
   auto frame_data =
       const_cast<podio::ROOTReader &>(reader_).readEntry(config_->tree_name, 0);
   if (!frame_data)
-    return {};
-  podio::Frame frame(std::move(frame_data));
-  return frame.getAvailableCollections();
+    return types;
+  const podio::Frame frame(std::move(frame_data));
+  for (const auto &name : frame.getAvailableCollections()) {
+    const auto *collection = frame.get(name);
+    if (collection && !collection->isSubsetCollection()) {
+      types.emplace(name, collection->getValueTypeName());
+    }
+  }
+  return types;
 }
 
 // ---------------------------------------------------------------------------

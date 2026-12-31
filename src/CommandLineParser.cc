@@ -58,8 +58,8 @@ void CommandLineParser::printUsage(const char *program_name) {
          "0, use random_device)\n"
       << "  --reader BACKEND            Input backend: 'root' (TChain/TTree, "
          "default) or 'podio' (podio::ROOTFrameReader)\n"
-      << "  --writer BACKEND            Output writer: 'root' (TTree, "
-         "default)\n"
+      << "  --writer BACKEND            Output writer: 'root' (TTree, default) "
+         "or 'podio' (podio::ROOTWriter frame)\n"
       << "  -h, --help                  Show this help message\n"
       << "  -v, --version               Show version information\n"
       << "\nDefault Source Options (backward compatibility):\n"
@@ -250,9 +250,9 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
 
   if (yaml["writer"]) {
     readYAML(yaml, "writer", context, config.writer);
-    if (config.writer != "root") {
+    if (config.writer != "root" && config.writer != "podio") {
       throw std::runtime_error("Invalid writer value in YAML config: '" +
-                               config.writer + "'. Must be 'root'.");
+                               config.writer + "'. Must be 'root' or 'podio'.");
     }
   }
 
@@ -632,9 +632,9 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       break;
     case 1008:
       config.writer = value;
-      if (config.writer != "root") {
+      if (config.writer != "root" && config.writer != "podio") {
         throw std::runtime_error("Invalid --writer value: '" + config.writer +
-                                 "'. Must be 'root'.");
+                                 "'. Must be 'root' or 'podio'.");
       }
       break;
     }
