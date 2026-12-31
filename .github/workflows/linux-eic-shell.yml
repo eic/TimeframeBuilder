@@ -230,6 +230,23 @@ jobs:
         run: |
           python3 .github/scripts/compare_backends.py \
             merged_ci_18x275.edm4hep.root merged_ci_18x275_podio.edm4hep.root
+    - name: Compare podio writer with the output of the default backends
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          ./install/bin/timeframe_builder --config configs/config_ci.yml \
+            --output merged_ci_18x275_podio_writer.edm4hep.root \
+            --reader podio --writer podio \
+            --source:signal:input_files epic_sim_ci_signal.edm4hep.root \
+            --source:minbias:input_files epic_sim_ci_minbias.edm4hep.root \
+            --source:hadron_beamgas:input_files epic_sim_ci_hadron_beamgas.edm4hep.root \
+            --source:electron_beamgas_brems:input_files epic_sim_ci_electron_beamgas_brems.edm4hep.root \
+            --source:electron_beamgas_coulomb:input_files epic_sim_ci_electron_beamgas_coulomb.edm4hep.root \
+            --source:electron_beamgas_touschek:input_files epic_sim_ci_electron_beamgas_touschek.edm4hep.root \
+            --source:electron_synchrotron:input_files epic_sim_ci_electron_synchrotron.edm4hep.root
+          python3 .github/scripts/compare_backends.py --frame \
+            merged_ci_18x275.edm4hep.root merged_ci_18x275_podio_writer.edm4hep.root
     - name: Upload EDM4hep (podio) merger output
       uses: actions/upload-artifact@v6
       with:
