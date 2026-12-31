@@ -61,6 +61,8 @@ endif()
 find_package(Arrow QUIET)
 if(Arrow_FOUND)
   message(STATUS "Arrow found - enabling Arrow IPC input/output support")
+  target_sources(timeframe_builder PRIVATE src/ArrowDataSource.cc)
+  target_sources(timeframe_builder PRIVATE src/ArrowInputDataHandler.cc)
   target_compile_definitions(timeframe_builder PRIVATE HAVE_ARROW)
   target_link_libraries(timeframe_builder Arrow::arrow_shared)
   if(TARGET podio::podioArrow)
@@ -100,3 +102,9 @@ add_definitions(
 
 # Install the executables
 install(TARGETS timeframe_builder DESTINATION bin)
+
+# Tests (disable with -DBUILD_TESTING=OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

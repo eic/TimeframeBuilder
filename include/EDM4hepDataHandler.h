@@ -103,7 +103,7 @@ protected:
   discoverCollectionNames(DataSource &source,
                           const std::string &branch_pattern);
   std::vector<std::string> discoverGPBranches(DataSource &source);
-  void
+  virtual void
   copyPodioMetadata(const std::vector<std::unique_ptr<DataSource>> &sources);
   void copyAndUpdatePodioMetadataTree(TTree *source_metadata_tree,
                                       TFile *output_file);
