@@ -1,5 +1,6 @@
 #include "DataHandler.h"
 #include "EDM4hepDataHandler.h"
+#include "PodioEDM4hepDataHandler.h"
 #ifdef HAVE_HEPMC3
 #include "HepMC3DataHandler.h"
 #endif
@@ -68,13 +69,15 @@ void DataHandler::mergeEvents(std::vector<std::unique_ptr<DataSource>> &sources,
             << total_events_consumed << std::endl;
 }
 
-std::unique_ptr<DataHandler> DataHandler::create(const std::string &filename) {
+std::unique_ptr<DataHandler> DataHandler::create(const MergerConfig &config) {
+  const std::string &filename = config.output_file;
+  const std::string &reader = config.reader;
+
   // Helper lambda to check file extension
-  auto hasExtension = [](const std::string &filename, const std::string &ext) {
-    if (filename.length() < ext.length())
+  auto hasExtension = [](const std::string &fn, const std::string &ext) {
+    if (fn.length() < ext.length())
       return false;
-    return filename.compare(filename.length() - ext.length(), ext.length(),
-                            ext) == 0;
+    return fn.compare(fn.length() - ext.length(), ext.length(), ext) == 0;
   };
 
 #ifdef HAVE_HEPMC3
@@ -86,6 +89,13 @@ std::unique_ptr<DataHandler> DataHandler::create(const std::string &filename) {
 
   // Check if filename ends with .edm4hep.root
   if (hasExtension(filename, ".edm4hep.root")) {
+    if (reader == "podio") {
+      return std::make_unique<PodioEDM4hepDataHandler>();
+    }
+    if (reader != "root") {
+      throw std::runtime_error("Invalid reader value: '" + reader +
+                               "'. Must be 'root' or 'podio'.");
+    }
     return std::make_unique<EDM4hepDataHandler>();
   }
 
