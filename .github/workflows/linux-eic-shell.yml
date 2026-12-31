@@ -173,7 +173,9 @@ jobs:
         retention-days: 1
 
   test-edm4hep-podio:
-    needs: epic-simulations
+    needs:
+      - epic-simulations
+      - test-edm4hep
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
@@ -190,6 +192,10 @@ jobs:
       uses: actions/download-artifact@v4
       with:
         name: epic-simulated-separate
+    - name: Download output of the default backends
+      uses: actions/download-artifact@v7
+      with:
+        name: edm4hep-merged
     - name: EDM4hep merging with podio reader
       uses: eic/run-cvmfs-osg-eic-shell@main
       with:
@@ -211,6 +217,13 @@ jobs:
           wait $TF_PID
 
           ls -lh merged_ci_18x275_podio.edm4hep.root
+    - name: Compare with the output of the default backends
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          python3 .github/scripts/compare_backends.py \
+            merged_ci_18x275.edm4hep.root merged_ci_18x275_podio.edm4hep.root
     - name: Upload EDM4hep (podio) merger output
       uses: actions/upload-artifact@v6
       with:
