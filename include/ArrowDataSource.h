@@ -5,7 +5,9 @@
 #include "PodioEDM4hepDataSource.h"
 #include <arrow/io/interfaces.h>
 #include <arrow/ipc/reader.h>
+#include <map>
 #include <memory>
+#include <string>
 
 /**
  * @class ArrowDataSource
@@ -34,6 +36,11 @@ public:
   void loadEvent(size_t event_index) override;
 
   std::string getFormatName() const override { return "EDM4hep (Arrow IPC)"; }
+
+  /// Map from collection name to value type (e.g. "edm4hep::SimTrackerHit"),
+  /// from the schema of the open stream, without reading events. Subset
+  /// collections are left out.
+  std::map<std::string, std::string> getCollectionTypes() const;
 
 private:
   // Open the Arrow stream reader and initialize schema/collection discovery

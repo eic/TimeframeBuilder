@@ -5,6 +5,7 @@
 #include <arrow/ipc/reader.h>
 #include <arrow/record_batch.h>
 #include <arrow/table.h>
+#include <arrow/util/key_value_metadata.h>
 #include <iostream>
 #include <podio/utilities/ArrowFrameConverter.h>
 
@@ -126,6 +127,25 @@ void ArrowDataSource::openStream() {
             << total_entries_
             << " entries (seekable: " << (stream_is_seekable_ ? "yes" : "no")
             << ")" << std::endl;
+}
+
+std::map<std::string, std::string> ArrowDataSource::getCollectionTypes() const {
+  std::map<std::string, std::string> types;
+  if (!reader_)
+    return types;
+  for (const auto &field : reader_->schema()->fields()) {
+    // podio::convertFrameToTable() describes each collection in the metadata of
+    // its column; other columns (frame parameters) have no value type
+    const auto &metadata = field->metadata();
+    if (!metadata)
+      continue;
+    const auto type = metadata->Get("value_type");
+    const auto is_subset = metadata->Get("is_subset");
+    if (type.ok() && !(is_subset.ok() && *is_subset == "1")) {
+      types.emplace(field->name(), *type);
+    }
+  }
+  return types;
 }
 
 bool ArrowDataSource::readNextBatch() {

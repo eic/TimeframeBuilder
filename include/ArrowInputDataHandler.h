@@ -13,8 +13,8 @@
  * but creates ArrowDataSource instances instead of EDM4hepDataSource, so
  * that input reading comes from Arrow IPC streams (files, FIFOs, pipes, stdin).
  *
- * The only override is initializeDataSources(); everything else — collection
- * discovery, output writing, finalization — is identical to the ROOT backend.
+ * Collections are discovered from the schema of the Arrow stream. Arrow streams
+ * have no podio metadata trees, so none are copied to the output.
  */
 class ArrowInputDataHandler : public EDM4hepDataHandler {
 public:
@@ -28,6 +28,12 @@ public:
   std::string getFormatName() const override {
     return "EDM4hep (Arrow IPC input)";
   }
+
+protected:
+  void discoverCollections(
+      const std::vector<std::unique_ptr<DataSource>> &sources) override;
+  void copyPodioMetadata(
+      const std::vector<std::unique_ptr<DataSource>> &sources) override;
 };
 
 #endif // HAVE_ARROW
