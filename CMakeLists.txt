@@ -41,6 +41,7 @@ add_executable(
   src/DataHandler.cc
   src/EDM4hepDataHandler.cc
   src/TimeframeBuilder.cc
+  src/EDM4hepFrameBuilder.cc
   src/CommandLineParser.cc
   src/ConfigValues.cc
   src/timeframe_builder_main.cc)
@@ -98,3 +99,9 @@ add_definitions(
 
 # Install the executables
 install(TARGETS timeframe_builder DESTINATION bin)
+
+# Tests (disable with -DBUILD_TESTING=OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
