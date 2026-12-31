@@ -262,7 +262,9 @@ jobs:
         retention-days: 1
 
   test-edm4hep-podio-arrow:
-    needs: epic-simulations
+    needs:
+      - epic-simulations
+      - test-edm4hep
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
@@ -272,13 +274,17 @@ jobs:
       with:
         name: timeframe-builder-binaries
     - name: Fix binary permissions
-      run: chmod +x install/bin/timeframe_builder
+      run: chmod +x install/bin/timeframe_builder build/tests/arrow_ipc_convert
     - name: Fix script permissions
       run: chmod +x .github/scripts/monitor_memory.sh
     - name: Download separate EPIC simulation output
       uses: actions/download-artifact@v4
       with:
         name: epic-simulated-separate
+    - name: Download output of the default backends
+      uses: actions/download-artifact@v7
+      with:
+        name: edm4hep-merged
     - name: EDM4hep merging with Arrow IPC output
       uses: eic/run-cvmfs-osg-eic-shell@main
       with:
@@ -300,6 +306,15 @@ jobs:
           wait $TF_PID
 
           ls -lh merged_ci.arrow
+    - name: Compare with the output of the default backends
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          # Read the stream with podio and Arrow only
+          ./build/tests/arrow_ipc_convert merged_ci.arrow from_arrow.edm4hep.root
+          python3 .github/scripts/compare_backends.py --frame \
+            merged_ci_18x275.edm4hep.root from_arrow.edm4hep.root
     - name: Upload Arrow IPC merger output
       uses: actions/upload-artifact@v6
       with:
