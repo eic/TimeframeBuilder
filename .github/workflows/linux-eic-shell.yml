@@ -38,6 +38,12 @@ jobs:
         run: |
           # Build the project
           ./make.sh
+    - name: Run unit tests
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          ctest --test-dir build --output-on-failure --no-tests=error
     - name: Check source names in configuration files
       uses: eic/run-cvmfs-osg-eic-shell@main
       with:
