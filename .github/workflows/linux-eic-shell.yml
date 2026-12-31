@@ -51,6 +51,7 @@ jobs:
         path: |
           install/
           configs/
+          build/tests/arrow_ipc_convert
         retention-days: 1
 
   test-cli-errors:
@@ -236,6 +237,50 @@ jobs:
         name: edm4hep-podio-merge-memory
         path: podio_merge_memory.csv
         retention-days: 1
+
+  test-edm4hep-arrow-input:
+    needs: epic-simulations
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v6
+    - uses: cvmfs-contrib/github-action-cvmfs@v5
+    - name: Download build artifacts
+      uses: actions/download-artifact@v7
+      with:
+        name: timeframe-builder-binaries
+    - name: Fix binary permissions
+      run: chmod +x install/bin/timeframe_builder build/tests/arrow_ipc_convert
+    - name: Download separate EPIC simulation output
+      uses: actions/download-artifact@v7
+      with:
+        name: epic-simulated-separate
+    - name: Compare Arrow IPC input with ROOT input
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          # Without electron_synchrotron: it has too many events to convert
+          for type in signal minbias hadron_beamgas electron_beamgas_brems \
+            electron_beamgas_coulomb electron_beamgas_touschek; do
+            ./build/tests/arrow_ipc_convert \
+              epic_sim_ci_$type.edm4hep.root epic_sim_ci_$type.arrow
+          done
+
+          merge() {
+            # merge READER INPUT_EXTENSION OUTPUT
+            ./install/bin/timeframe_builder --config configs/config_ci.yml \
+              --output $3 --reader $1 \
+              --source:signal:input_files epic_sim_ci_signal.$2 \
+              --source:minbias:input_files epic_sim_ci_minbias.$2 \
+              --source:hadron_beamgas:input_files epic_sim_ci_hadron_beamgas.$2 \
+              --source:electron_beamgas_brems:input_files epic_sim_ci_electron_beamgas_brems.$2 \
+              --source:electron_beamgas_coulomb:input_files epic_sim_ci_electron_beamgas_coulomb.$2 \
+              --source:electron_beamgas_touschek:input_files epic_sim_ci_electron_beamgas_touschek.$2
+          }
+          merge root edm4hep.root from_root.edm4hep.root
+          merge arrow arrow from_arrow.edm4hep.root
+          python3 .github/scripts/compare_backends.py \
+            from_root.edm4hep.root from_arrow.edm4hep.root
 
   test-hepmc3:
     needs: build
