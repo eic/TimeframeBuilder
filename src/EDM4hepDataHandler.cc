@@ -102,11 +102,8 @@ EDM4hepDataHandler::initializeDataSources(
     edm4hep_sources_.push_back(dynamic_cast<EDM4hepDataSource *>(source.get()));
   }
 
-  // Open output file
-  output_file_ = std::make_unique<TFile>(filename.c_str(), "RECREATE");
-  if (!output_file_ || output_file_->IsZombie()) {
-    throw std::runtime_error("Could not create output file: " + filename);
-  }
+  // The output file is opened in initializeOutput(), not here: subclasses can
+  // write another format to the same path
 
   std::cout << "EDM4hep data handler initialized successfully" << std::endl;
 

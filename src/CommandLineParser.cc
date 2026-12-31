@@ -56,8 +56,8 @@ void CommandLineParser::printUsage(const char *program_name) {
       << "  -l, --filled-crossings N    Fill every Nth crossing (default: 1)\n"
       << "  --random-seed SEED          Random number generator seed (default: "
          "0, use random_device)\n"
-      << "  --writer BACKEND            Output writer: 'root' (TTree, "
-         "default)\n"
+      << "  --writer BACKEND            Output writer: 'root' (TTree, default) "
+         "or 'arrow' (Arrow IPC stream)\n"
       << "  -h, --help                  Show this help message\n"
       << "  -v, --version               Show version information\n"
       << "\nDefault Source Options (backward compatibility):\n"
@@ -240,9 +240,9 @@ void CommandLineParser::loadYAMLConfig(const std::string &config_file,
 
   if (yaml["writer"]) {
     readYAML(yaml, "writer", context, config.writer);
-    if (config.writer != "root") {
+    if (config.writer != "root" && config.writer != "arrow") {
       throw std::runtime_error("Invalid writer value in YAML config: '" +
-                               config.writer + "'. Must be 'root'.");
+                               config.writer + "'. Must be 'root' or 'arrow'.");
     }
   }
 
@@ -613,9 +613,9 @@ MergerConfig CommandLineParser::parse(int argc, char *argv[]) {
       break;
     case 1008:
       config.writer = value;
-      if (config.writer != "root") {
+      if (config.writer != "root" && config.writer != "arrow") {
         throw std::runtime_error("Invalid --writer value: '" + config.writer +
-                                 "'. Must be 'root'.");
+                                 "'. Must be 'root' or 'arrow'.");
       }
       break;
     }

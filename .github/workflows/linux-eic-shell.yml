@@ -57,6 +57,7 @@ jobs:
         path: |
           install/
           configs/
+          build/tests/arrow_ipc_convert
         retention-days: 1
 
   test-cli-errors:
@@ -278,6 +279,53 @@ jobs:
         name: test-hepmc3-old-merger-memory
         path: hepmc3-old-merger_memory.csv
         retention-days: 1
+
+  test-edm4hep-arrow:
+    needs:
+      - epic-simulations
+      - test-edm4hep
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v6
+    - uses: cvmfs-contrib/github-action-cvmfs@v5
+    - name: Download build artifacts
+      uses: actions/download-artifact@v7
+      with:
+        name: timeframe-builder-binaries
+    - name: Fix binary permissions
+      run: chmod +x install/bin/timeframe_builder build/tests/arrow_ipc_convert
+    - name: Download separate EPIC simulation output
+      uses: actions/download-artifact@v7
+      with:
+        name: epic-simulated-separate
+    - name: Download output of the default backends
+      uses: actions/download-artifact@v7
+      with:
+        name: edm4hep-merged
+    - name: EDM4hep merging with Arrow IPC output
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          ./install/bin/timeframe_builder --config configs/config_ci.yml \
+            --output merged_ci_root.arrow \
+            --writer arrow \
+            --source:signal:input_files epic_sim_ci_signal.edm4hep.root \
+            --source:minbias:input_files epic_sim_ci_minbias.edm4hep.root \
+            --source:hadron_beamgas:input_files epic_sim_ci_hadron_beamgas.edm4hep.root \
+            --source:electron_beamgas_brems:input_files epic_sim_ci_electron_beamgas_brems.edm4hep.root \
+            --source:electron_beamgas_coulomb:input_files epic_sim_ci_electron_beamgas_coulomb.edm4hep.root \
+            --source:electron_beamgas_touschek:input_files epic_sim_ci_electron_beamgas_touschek.edm4hep.root \
+            --source:electron_synchrotron:input_files epic_sim_ci_electron_synchrotron.edm4hep.root
+    - name: Compare with the output of the default backends
+      uses: eic/run-cvmfs-osg-eic-shell@main
+      with:
+        platform-release: "eic_xl:nightly"
+        run: |
+          # Read the stream with podio and Arrow only
+          ./build/tests/arrow_ipc_convert merged_ci_root.arrow from_arrow.edm4hep.root
+          python3 .github/scripts/compare_backends.py --frame \
+            merged_ci_18x275.edm4hep.root from_arrow.edm4hep.root
 
   merged-epic-simulation:
     needs: test-hepmc3
