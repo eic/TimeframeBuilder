@@ -107,31 +107,23 @@ void PodioROOTDataHandler::discoverCollections(
     return;
   }
 
-  // Let the source discover names by loading the first frame
-  // getAvailableCollections() needs the source initialized first;
-  // we use a minimal initialize so we can query names.
+  // The source has to be open before its collections can be listed; it gets the
+  // discovered names below.
   psrc->initialize({}, {}, {});
 
-  auto all_names = psrc->getAvailableCollections();
-
-  for (const auto &n : all_names) {
-    if (n.find("SimTrackerHit") != std::string::npos && n.find("_") != 0) {
-      tracker_collection_names_.push_back(n);
-    } else if (n.find("SimCalorimeterHit") != std::string::npos &&
-               n.find("Contribution") == std::string::npos &&
-               n.find("_") != 0) {
-      calo_collection_names_.push_back(n);
-    } else {
-      static const std::array<const char *, 4> gp_patterns = {
-          "GPIntKeys", "GPFloatKeys", "GPDoubleKeys", "GPStringKeys"};
-      for (const auto *pat : gp_patterns) {
-        if (n.find(pat) == 0) {
-          gp_collection_names_.push_back(n);
-          break;
-        }
-      }
+  // Select by type: collection names are detector-specific (VertexBarrelHits,
+  // EcalBarrelScFiHits, ...)
+  for (const auto &[name, type] : psrc->getCollectionTypes()) {
+    if (type == "edm4hep::SimTrackerHit") {
+      tracker_collection_names_.push_back(name);
+    } else if (type == "edm4hep::SimCalorimeterHit") {
+      calo_collection_names_.push_back(name);
     }
   }
+
+  // Frame parameters are not collections: the source always provides these
+  gp_collection_names_ = {"GPIntKeys", "GPFloatKeys", "GPDoubleKeys",
+                          "GPStringKeys"};
 
   std::cout << "PodioROOTDataHandler discovered collections:" << std::endl;
   std::cout << "  Tracker: ";
