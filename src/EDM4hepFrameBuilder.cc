@@ -113,6 +113,7 @@ podio::Frame buildEDM4hepFrame(const EDM4hepMergedCollections &col,
       contrib.setEnergy(cd.energy);
       contrib.setTime(cd.time);
       contrib.setStepPosition(cd.stepPosition);
+      contrib.setStepLength(cd.stepLength);
       if (j < c_prefs.size()) {
         int pidx = c_prefs[j].index;
         if (pidx >= 0 && pidx < static_cast<int>(mutable_particles.size()))
